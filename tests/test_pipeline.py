@@ -1,6 +1,7 @@
 import unittest
 from contextlib import ExitStack
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
@@ -21,7 +22,15 @@ class PipelineTests(unittest.TestCase):
                 patch("pipeline.transform_orders", return_value=(valid, issues))
             )
             stack.enter_context(patch("pipeline.load_issues", return_value=0))
-            stack.enter_context(patch("pipeline.setup_report"))
+            stack.enter_context(
+                patch(
+                    "pipeline.setup_report_paths",
+                    return_value=(
+                        Path("/tmp/report.json"),
+                        Path("/tmp/report.xlsx"),
+                    ),
+                )
+            )
             create_report = stack.enter_context(
                 patch(
                     "pipeline.create_quality_report",
@@ -32,6 +41,14 @@ class PipelineTests(unittest.TestCase):
 
         processing_time = create_report.call_args.kwargs["processing_time"]
         self.assertEqual(result, expected_report)
+        self.assertEqual(
+            create_report.call_args.kwargs["output_path"],
+            Path("/tmp/report.json"),
+        )
+        self.assertEqual(
+            create_report.call_args.kwargs["excel_output_path"],
+            Path("/tmp/report.xlsx"),
+        )
         started_at = datetime.fromisoformat(processing_time["started_at"])
         finished_at = datetime.fromisoformat(processing_time["finished_at"])
         self.assertIsNotNone(started_at.tzinfo)

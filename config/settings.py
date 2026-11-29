@@ -45,3 +45,10 @@ if OMIT_REPEATED_TIMES_VALUE not in ("true", "false"):
     raise ValueError("OMIT_REPEATED_TIMES 必須是 true 或 false")
 
 OMIT_REPEATED_TIMES = OMIT_REPEATED_TIMES_VALUE == "true"
+
+JSON_REPORT_DIR = os.getenv("JSON_REPORT_DIR", "reports/program").strip()
+EXCEL_REPORT_DIR = os.getenv("EXCEL_REPORT_DIR", "reports/excel").strip()
+COMPARISON_REPORT_DIR = os.getenv(
+    "COMPARISON_REPORT_DIR",
+    "reports/comparison",
+).strip()

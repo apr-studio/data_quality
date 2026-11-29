@@ -54,6 +54,41 @@ class OutputPathTests(unittest.TestCase):
 
             self.assertEqual(result, project_path / "reports" / "report.json")
 
+    def test_create_dir_path_supports_nested_relative_directories(self):
+        with TemporaryDirectory() as directory:
+            project_path = Path(directory) / "project"
+            project_path.mkdir()
+
+            with patch(
+                "infrastructure.paths.get_current_dir_path",
+                return_value=project_path,
+            ):
+                result = create_dir_path("reports/program/2026/11")
+
+            self.assertEqual(
+                result,
+                project_path / "reports" / "program" / "2026" / "11",
+            )
+            self.assertTrue(result.is_dir())
+
+    def test_create_dir_path_rejects_symlink_in_nested_path(self):
+        with TemporaryDirectory() as directory:
+            project_path = Path(directory) / "project"
+            outside_path = Path(directory) / "outside"
+            project_path.mkdir()
+            outside_path.mkdir()
+            (project_path / "reports").symlink_to(
+                outside_path,
+                target_is_directory=True,
+            )
+
+            with patch(
+                "infrastructure.paths.get_current_dir_path",
+                return_value=project_path,
+            ):
+                with self.assertRaises(ValueError):
+                    create_dir_path("reports/program/2026/11")
+
 
 if __name__ == "__main__":
     unittest.main()

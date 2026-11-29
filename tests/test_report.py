@@ -9,13 +9,16 @@ from unittest.mock import patch
 import pandas as pd
 from openpyxl import load_workbook
 
+from config.settings import EXCEL_REPORT_DIR
 from reporting.quality_report import (
+    ProcessingTime,
     REPORT_DIR,
     REPORT_FILENAME,
     create_quality_report,
     generate_quality_report,
     save_quality_report,
     setup_report,
+    setup_report_paths,
 )
 
 
@@ -27,16 +30,38 @@ class Report2Tests(unittest.TestCase):
                 Path("/tmp") / dirname / filename
             ),
         ) as create:
-            result = setup_report("run-123")
+            result, _ = setup_report_paths("run-123")
 
-        self.assertEqual(result.parent, Path("/tmp") / REPORT_DIR)
-        create.assert_called_once()
-        self.assertEqual(create.call_args.kwargs["dirname"], REPORT_DIR)
-        filename = create.call_args.kwargs["filename"]
+        create.assert_called()
+        year, month = result.parent.parent.name, result.parent.name
+        self.assertEqual(
+            result.parent.parent.parent,
+            Path("/tmp") / REPORT_DIR,
+        )
+        self.assertEqual(create.call_count, 2)
+        json_call, excel_call = create.call_args_list
+        self.assertEqual(
+            json_call.kwargs["dirname"],
+            f"{REPORT_DIR}/{year}/{month}",
+        )
+        self.assertEqual(
+            excel_call.kwargs["dirname"],
+            f"{EXCEL_REPORT_DIR}/{year}/{month}",
+        )
+        filename = json_call.kwargs["filename"]
         self.assertRegex(
             filename,
             rf"^{re.escape(Path(REPORT_FILENAME).stem)}_\d{{8}}_run-123"
             rf"{re.escape(Path(REPORT_FILENAME).suffix)}$",
+        )
+        self.assertEqual(
+            excel_call.kwargs["filename"],
+            Path(filename).with_suffix(".xlsx").name,
+        )
+        self.assertRegex(
+            filename,
+            rf"^{re.escape(Path(REPORT_FILENAME).stem)}_"
+            rf"{year}{month}\d{{2}}_.*$",
         )
 
     def test_report_counts_invalid_records_and_individual_issues(self):
@@ -109,7 +134,7 @@ class Report2Tests(unittest.TestCase):
         source = pd.DataFrame({"order_item_id": [1]})
         valid = source.copy()
         issues = pd.DataFrame()
-        processing_time = {
+        processing_time: ProcessingTime = {
             "started_at": "2026-11-19T10:00:00+08:00",
             "finished_at": "2026-11-19T10:00:01+08:00",
             "duration_seconds": 1.0,
@@ -121,7 +146,10 @@ class Report2Tests(unittest.TestCase):
         }
 
         with TemporaryDirectory() as directory:
-            expected_path = Path(directory) / "nested" / "report.json"
+            expected_path = Path(directory) / "json" / "report.json"
+            expected_excel_path = (
+                Path(directory) / "excel" / "report.xlsx"
+            )
             result = create_quality_report(
                 source,
                 valid,
@@ -129,10 +157,11 @@ class Report2Tests(unittest.TestCase):
                 inserted_count=0,
                 output_path=expected_path,
                 processing_time=processing_time,
+                excel_output_path=expected_excel_path,
             )
 
             self.assertTrue(expected_path.exists())
-            excel_path = expected_path.with_suffix(".xlsx")
+            excel_path = expected_excel_path
             self.assertTrue(excel_path.exists())
             self.assertEqual(
                 json.loads(expected_path.read_text(encoding="utf-8")),

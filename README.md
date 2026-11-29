@@ -165,11 +165,13 @@ python main.py
 每次執行會建立：
 
 ```text
-reports/data_quality_YYYYMMDD_<run_id>.json
-reports/data_quality_YYYYMMDD_<run_id>.xlsx
+reports/program/YYYY/MM/data_quality_YYYYMMDD_<run_id>.json
+reports/excel/YYYY/MM/data_quality_YYYYMMDD_<run_id>.xlsx
 ```
 
 JSON 報表保留供程式讀取；Excel 報表則分為「摘要」與「處理時間」工作表，並提供欄位篩選。兩種格式都包含原始資料筆數、有效資料筆數、異常資料筆數、異常項目數量、有效率、異常率、本次新增筆數，以及處理時間資訊。
+
+可在 `.env.local` 分別設定 `JSON_REPORT_DIR`、`EXCEL_REPORT_DIR` 與 `COMPARISON_REPORT_DIR`；三者皆為相對於專案根目錄的資料夾路徑。系統會在各目錄下依年月建立子資料夾。
 
 - `valid_rate` 與 `invalid_rate` 以百分比表示並四捨五入至小數點後兩位。
 - `invalid_records` 是有異常的不同 `order_item_id` 數量。
@@ -183,17 +185,23 @@ JSON 報表保留供程式讀取；Excel 報表則分為「摘要」與「處理
 可在 Python 程式或 Notebook 中比較多次執行的報表。比較結果會依執行時間排序，並提供各指標相對於前一份報表的差值：
 
 ```python
-from pathlib import Path
+from reporting import (
+    compare_quality_reports,
+    save_quality_report_comparison,
+    setup_comparison_report,
+)
 
-from reporting import compare_quality_reports
-
-comparison = compare_quality_reports(
-    Path("reports").glob("data_quality_*.json")
+comparison = compare_quality_reports()
+excel_path, chart_path = save_quality_report_comparison(
+    comparison,
+    setup_comparison_report(),
 )
 print(comparison.to_string(index=False))
+print(f"Excel 圖表：{excel_path}")
+print(f"PNG 圖表：{chart_path}")
 ```
 
-至少需要兩份含有效時間戳的報表；比較時優先使用含時區的 `processing_time.started_at`，若沒有則使用 `report_time.started_at`。兩者皆缺少的報表會記錄警告並略過。比較前請確認報表使用相同資料範圍與品質規則。`inserted_count` 是該次新寫入資料庫的異常數，不等同於 `issue_count`。
+未指定路徑時，會遞迴讀取 `JSON_REPORT_DIR` 下各年月資料夾的 JSON 報表。比較結果與兩張趨勢圖（資料筆數、品質率）會輸出至 `COMPARISON_REPORT_DIR/YYYY/MM/`，分別為含圖表的 Excel 檔與 PNG 圖片。至少需要兩份含有效時間戳的報表；比較時優先使用含時區的 `processing_time.started_at`，若沒有則使用 `report_time.started_at`。兩者皆缺少的報表會記錄警告並略過。比較前請確認報表使用相同資料範圍與品質規則。`inserted_count` 是該次新寫入資料庫的異常數，不等同於 `issue_count`。
 
 ## 測試
 

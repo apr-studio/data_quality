@@ -10,7 +10,7 @@ from quality.rules import transform_orders
 from reporting.quality_report import (
     ProcessingTime,
     create_quality_report,
-    setup_report,
+    setup_report_paths,
 )
 
 
@@ -52,13 +52,15 @@ def run_pipeline(conn, run_id: str) -> dict:
                 "load_seconds": round(load_seconds, 3),
             },
         }
+        json_report_path, excel_report_path = setup_report_paths(run_id)
         report = create_quality_report(
             df=df,
             valid_df=valid_df,
             issue_df=issue_df,
             inserted_count=inserted_count,
-            output_path=setup_report(run_id),
+            output_path=json_report_path,
             processing_time=processing_time,
+            excel_output_path=excel_report_path,
         )
         logging.info("Pipeline 執行完成。")
         return report

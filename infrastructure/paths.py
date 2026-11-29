@@ -7,7 +7,7 @@ from pathlib import Path
 
 DEFAULT_DIRNAME = "default"
 DEFAULT_FILENAME = "default.txt"
-DEFAULT_DIR_PATTERN = r"[\w-]+"
+DEFAULT_DIR_PATTERN = r"[\w-]+(?:/[\w-]+)*"
 DEFAULT_FILE_PATTERN = r"[\w.-]+"
 
 
@@ -18,13 +18,17 @@ def get_current_dir_path() -> Path:
 
 def _validate_project_path(path: Path, project_path: Path) -> None:
     """拒絕符號連結及解析後位於專案根目錄之外的輸出路徑。"""
-    if path.is_symlink():
-        raise ValueError("輸出路徑不得為符號連結。")
-
     try:
+        relative_path = path.relative_to(project_path)
         path.resolve().relative_to(project_path.resolve())
     except ValueError as exc:
         raise ValueError("輸出路徑不得超出專案根目錄。") from exc
+
+    current_path = project_path
+    for part in relative_path.parts:
+        current_path /= part
+        if current_path.is_symlink():
+            raise ValueError("輸出路徑不得為符號連結。")
 
 
 def get_correct_name(

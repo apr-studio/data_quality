@@ -11,10 +11,11 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 import pandas as pd
 
+from config.settings import EXCEL_REPORT_DIR, JSON_REPORT_DIR
 from infrastructure.paths import create_file_path
 
 
-REPORT_DIR = "reports"
+REPORT_DIR = JSON_REPORT_DIR
 REPORT_FILENAME = "data_quality.json"
 
 
@@ -38,11 +39,31 @@ class ReportTime(TypedDict):
 
 
 def setup_report(run_id: str) -> Path:
-    """建立包含日期與執行識別碼的報表輸出路徑。"""
+    """建立 JSON 報表年月目錄下的輸出路徑。"""
+    now = datetime.now().astimezone()
     report_name = Path(REPORT_FILENAME)
-    date = datetime.now().strftime("%Y%m%d")
-    filename = f"{report_name.stem}_{date}_{run_id}{report_name.suffix}"
-    return create_file_path(dirname=REPORT_DIR, filename=filename)
+    filename = f"{report_name.stem}_{now:%Y%m%d}_{run_id}{report_name.suffix}"
+    return create_file_path(
+        dirname=f"{JSON_REPORT_DIR}/{now:%Y/%m}",
+        filename=filename,
+    )
+
+
+def setup_report_paths(run_id: str) -> tuple[Path, Path]:
+    """建立 JSON 與 Excel 報表的年月目錄及對應檔案路徑。"""
+    report_name = Path(REPORT_FILENAME)
+    now = datetime.now().astimezone()
+    filename = f"{report_name.stem}_{now:%Y%m%d}_{run_id}"
+    year_month = now.strftime("%Y/%m")
+    json_path = create_file_path(
+        dirname=f"{JSON_REPORT_DIR}/{year_month}",
+        filename=f"{filename}{report_name.suffix}",
+    )
+    excel_path = create_file_path(
+        dirname=f"{EXCEL_REPORT_DIR}/{year_month}",
+        filename=f"{filename}.xlsx",
+    )
+    return json_path, excel_path
 
 
 def generate_quality_report(
@@ -189,6 +210,7 @@ def create_quality_report(
     inserted_count: int,
     output_path: Path,
     processing_time: Optional[ProcessingTime] = None,
+    excel_output_path: Optional[Path] = None,
 ) -> dict:
     """產生品質統計，並同時儲存 JSON 與 Excel 報表。"""
     report_started_at = datetime.now().astimezone()
@@ -210,6 +232,10 @@ def create_quality_report(
     save_quality_report(report=report, output_path=output_path)
     save_quality_report_excel(
         report=report,
-        output_path=output_path.with_suffix(".xlsx"),
+        output_path=(
+            excel_output_path
+            if excel_output_path is not None
+            else output_path.with_suffix(".xlsx")
+        ),
     )
     return report
