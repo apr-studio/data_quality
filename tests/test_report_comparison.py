@@ -8,7 +8,9 @@ import pandas as pd
 from openpyxl import load_workbook
 
 from reporting.report_comparison import (
+    InsufficientReportsError,
     compare_quality_reports,
+    create_quality_report_comparison,
     save_quality_report_comparison,
 )
 
@@ -195,6 +197,52 @@ class ReportComparisonTests(unittest.TestCase):
             self.assertEqual(len(workbook["趨勢圖"]._charts), 2)
             workbook.close()
             self.assertTrue(image_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+
+    def test_integration_function_exports_comparison_results(self):
+        comparison = pd.DataFrame({"run_at": []})
+        expected_paths = (Path("comparison.xlsx"), Path("comparison.png"))
+
+        with (
+            patch(
+                "reporting.report_comparison.compare_quality_reports",
+                return_value=comparison,
+            ) as compare_reports,
+            patch(
+                "reporting.report_comparison.setup_comparison_report",
+                return_value=Path("comparison.xlsx"),
+            ) as setup_report,
+            patch(
+                "reporting.report_comparison.save_quality_report_comparison",
+                return_value=expected_paths,
+            ) as save_report,
+        ):
+            result = create_quality_report_comparison()
+
+        self.assertEqual(result, expected_paths)
+        compare_reports.assert_called_once_with()
+        setup_report.assert_called_once_with()
+        save_report.assert_called_once_with(
+            comparison=comparison,
+            output_path=Path("comparison.xlsx"),
+        )
+
+    def test_integration_function_skips_when_reports_are_insufficient(self):
+        with (
+            patch(
+                "reporting.report_comparison.compare_quality_reports",
+                side_effect=InsufficientReportsError(
+                    "At least two report paths are required."
+                ),
+            ),
+            patch(
+                "reporting.report_comparison.setup_comparison_report"
+            ) as setup_report,
+            self.assertLogs(level="INFO"),
+        ):
+            result = create_quality_report_comparison()
+
+        self.assertIsNone(result)
+        setup_report.assert_not_called()
 
 
 if __name__ == "__main__":

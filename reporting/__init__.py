@@ -1,5 +1,6 @@
 from .report_comparison import (
     compare_quality_reports,
+    create_quality_report_comparison,
     save_quality_report_comparison,
     setup_comparison_report,
 )
@@ -16,6 +17,7 @@ from .quality_report import (
 
 __all__ = [
     "compare_quality_reports",
+    "create_quality_report_comparison",
     "save_quality_report_comparison",
     "setup_comparison_report",
     "REPORT_DIR",

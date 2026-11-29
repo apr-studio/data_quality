@@ -37,6 +37,10 @@ _REPORT_GLOB = "data_quality_*.json"
 _DEFAULT_JSON_REPORT_DIR = "reports/program"
 
 
+class InsufficientReportsError(ValueError):
+    """Raised when there are not enough usable reports to compare."""
+
+
 def _get_report_timestamp(report: dict, path: Path) -> Optional[datetime]:
     for field in ("processing_time", "report_time"):
         timing = report.get(field)
@@ -93,7 +97,7 @@ def compare_quality_reports(
         paths = list(report_paths)
 
     if len(paths) < 2:
-        raise ValueError("At least two report paths are required.")
+        raise InsufficientReportsError("At least two report paths are required.")
 
     rows = []
     for path in paths:
@@ -125,7 +129,9 @@ def compare_quality_reports(
         })
 
     if len(rows) < 2:
-        raise ValueError("At least two reports with timestamps are required.")
+        raise InsufficientReportsError(
+            "At least two reports with timestamps are required."
+        )
 
     comparison = pd.DataFrame(rows).sort_values("run_at").reset_index(drop=True)
     for metric in _METRIC_FIELDS:
@@ -249,3 +255,17 @@ def save_quality_report_comparison(
         image_path,
     )
     return excel_path, image_path
+
+
+def create_quality_report_comparison() -> Optional[tuple[Path, Path]]:
+    """讀取歷史報表並輸出交叉比對 Excel 與圖表。"""
+    try:
+        comparison = compare_quality_reports()
+    except InsufficientReportsError as exc:
+        logging.info("略過交叉比對：%s", exc)
+        return None
+
+    return save_quality_report_comparison(
+        comparison=comparison,
+        output_path=setup_comparison_report(),
+    )

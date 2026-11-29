@@ -7,6 +7,7 @@ from datetime import datetime
 from etl.extract import extract_orders
 from etl.load import load_issues
 from quality.rules import transform_orders
+from reporting.report_comparison import create_quality_report_comparison
 from reporting.quality_report import (
     ProcessingTime,
     create_quality_report,
@@ -15,7 +16,7 @@ from reporting.quality_report import (
 
 
 def run_pipeline(conn, run_id: str) -> dict:
-    """依序執行擷取、轉換、載入及報表產生流程。"""
+    """依序執行 ETL、產生報表，並更新跨執行比較報表。"""
     start_time = time.perf_counter()
     started_at = datetime.now().astimezone().isoformat(timespec="milliseconds")
     logging.info("Pipeline 開始執行。")
@@ -62,6 +63,7 @@ def run_pipeline(conn, run_id: str) -> dict:
             processing_time=processing_time,
             excel_output_path=excel_report_path,
         )
+        create_quality_report_comparison()
         logging.info("Pipeline 執行完成。")
         return report
 
