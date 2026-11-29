@@ -11,6 +11,7 @@ from typing import Optional
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from openpyxl.chart import LineChart, Reference
+from openpyxl.worksheet.worksheet import Worksheet
 import pandas as pd
 
 from config.settings import COMPARISON_REPORT_DIR, JSON_REPORT_DIR
@@ -147,6 +148,107 @@ def setup_comparison_report() -> Path:
     return create_file_path(dirname=dirname, filename=filename)
 
 
+def _add_excel_comparison_charts(
+    excel_data: pd.DataFrame,
+    data_sheet: Worksheet,
+    chart_sheet: Worksheet,
+) -> None:
+    # 從 data_sheet 取得 run_at 資料欄資料 (不含欄位標題)
+    # (取得 excel_data run_id index + 1 才是 sheet 欄位索引)  
+    categories = Reference(
+        data_sheet,
+        min_col=excel_data.columns.get_loc("run_at") + 1,
+        min_row=2,
+        max_row=data_sheet.max_row,
+    )
+
+    for title, metrics, anchor, y_axis_title in (
+        ("資料筆數趨勢", _COUNT_METRICS, "A1", "筆數"),
+        ("品質率趨勢", _RATE_METRICS, "A20", "百分比"),
+    ):
+        # 建立折線圖物件
+        chart = LineChart()
+        chart.title = title
+        # 指定 excel 圖表內建樣式編號
+        chart.style = 13
+        chart.y_axis.title = y_axis_title
+        chart.x_axis.title = "執行時間"
+        chart.height = 9
+        chart.width = 18
+        # 從 data_sheet 取得欄位資料 (含欄位標題)
+        first_metric = excel_data.columns.get_loc(metrics[0]) + 1
+        last_metric = excel_data.columns.get_loc(metrics[-1]) + 1
+        data = Reference(
+            data_sheet,
+            min_col=first_metric,
+            max_col=last_metric,
+            min_row=1,
+            max_row=data_sheet.max_row,
+        )
+        # 為折線圖添加資料 (使用第一列為折線名稱)
+        chart.add_data(data, titles_from_data=True)
+        # 指定 x 軸分類
+        chart.set_categories(categories)
+        # sheet 加入圖表
+        chart_sheet.add_chart(chart, anchor)
+
+
+def _save_matplotlib_comparison_chart(
+    comparison: pd.DataFrame,
+    image_path: Path,
+) -> None:
+    # 設置整張圖表畫布: 寬 12 吋、高 8 吋，
+    # 並使用 constrained layout 自動調整子圖間距。
+    figure = Figure(figsize=(12, 8), layout="constrained")
+    # 負責將圖表渲染到畫布上，並提供繪圖上下文。
+    FigureCanvasAgg(figure)
+    # 建立兩個子圖，分別用於顯示資料筆數與品質率的趨勢。
+    count_axis, rate_axis = figure.subplots(2, 1)
+    # 設定 x 軸的刻度位置與標籤，使用執行時間作為標籤。
+    # 取得 comparison DataFrame 的索引位置，並將 run_at 欄位轉換為字串列表作為標籤。
+    positions = range(len(comparison))
+    labels = comparison["run_at"].map(str).tolist()
+    # 第一個子圖繪製資料筆數的趨勢線，使用圓形標記點。
+    for metric in _COUNT_METRICS:
+        count_axis.plot(
+            positions,
+            comparison[metric],
+            marker="o",
+            label=metric.replace("_", " "),
+        )
+    count_axis.set_title("Record Counts per Run")
+    count_axis.set_ylabel("Records")
+    # 顯示圖例，並啟用網格線以提高可讀性。
+    count_axis.legend()
+    count_axis.grid(True, alpha=0.3)
+
+    # 第二個子圖繪製品質率的趨勢線，使用圓形標記點。
+    for metric in _RATE_METRICS:
+        rate_axis.plot(
+            positions,
+            comparison[metric],
+            marker="o",
+            label=metric.replace("_", " "),
+        )
+    rate_axis.set_title("Quality Rates per Run")
+    rate_axis.set_ylabel("Percent")
+    # 設定 y 軸的範圍為 0 到 100，以百分比表示品質率。
+    rate_axis.set_ylim(0, 100)
+    rate_axis.legend()
+    rate_axis.grid(True, alpha=0.3)
+
+    # 設定 x 軸的刻度位置與標籤，並將標籤旋轉 45 度以避免重疊。
+    # ha = horizontal alignment，將標籤靠右對齊。
+    for axis in (count_axis, rate_axis):
+        axis.set_xticks(list(positions), labels, rotation=45, ha="right")
+        axis.set_xlabel("Run time")
+
+    # 儲存圖表為 PNG 圖像，設定解析度為 150 dpi，以確保圖像清晰。
+    # dpi = dots per inch，表示每英吋的像素點數，數值越高圖像越清晰。
+    # 12*150 = 1800，8*150 = 1200，圖像尺寸為 1800x1200 像素。
+    figure.savefig(image_path, dpi=150)
+
+
 def save_quality_report_comparison(
     comparison: pd.DataFrame,
     output_path: Path,
@@ -160,6 +262,7 @@ def save_quality_report_comparison(
         raise ValueError("Comparison must contain at least one report.")
 
     required_columns = {"run_at", *_METRIC_FIELDS}
+    # 集合差集運算，找出缺少的欄位
     missing_columns = required_columns - set(comparison.columns)
     if missing_columns:
         raise ValueError(
@@ -167,84 +270,32 @@ def save_quality_report_comparison(
             + ", ".join(sorted(missing_columns))
         )
 
+    # Path object 的 with_suffix() 方法會回傳一個新的 Path 物件，並將檔案副檔名改為指定的值。
     excel_path = output_path.with_suffix(".xlsx")
     image_path = excel_path.with_suffix(".png")
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
+    # 將 comparison DataFrame 複製一份，避免修改原始資料。
+    # 預設 deep=True ， 對於 python 物件欄位中的巢狀可變物件，不代表所有內部物件都會遞迴複製。
     excel_data = comparison.copy()
+    # 將 run_at 欄位的 datetime 物件轉換為字串，以便在 Excel 中正確顯示。
     excel_data["run_at"] = excel_data["run_at"].map(str)
     try:
+        # pandas 的 ExcelWriter 物件可以將 DataFrame 寫入 Excel 檔案，並支援多個工作表。
         with pd.ExcelWriter(excel_path, engine="openpyxl") as writer:
+            # 將 DataFrame 寫入 Excel 工作表
             excel_data.to_excel(writer, sheet_name="比較資料", index=False)
+            # 取得資料表
             data_sheet = writer.sheets["比較資料"]
+            # 凍結欄位
             data_sheet.freeze_panes = "A2"
+            # 設置欄位篩選
             data_sheet.auto_filter.ref = data_sheet.dimensions
 
             chart_sheet = writer.book.create_sheet("趨勢圖")
-            categories = Reference(
-                data_sheet,
-                min_col=excel_data.columns.get_loc("run_at") + 1,
-                min_row=2,
-                max_row=data_sheet.max_row,
-            )
-            for title, metrics, anchor, y_axis_title in (
-                ("資料筆數趨勢", _COUNT_METRICS, "A1", "筆數"),
-                ("品質率趨勢", _RATE_METRICS, "A20", "百分比"),
-            ):
-                chart = LineChart()
-                chart.title = title
-                chart.style = 13
-                chart.y_axis.title = y_axis_title
-                chart.x_axis.title = "執行時間"
-                chart.height = 9
-                chart.width = 18
-                first_metric = excel_data.columns.get_loc(metrics[0]) + 1
-                last_metric = excel_data.columns.get_loc(metrics[-1]) + 1
-                data = Reference(
-                    data_sheet,
-                    min_col=first_metric,
-                    max_col=last_metric,
-                    min_row=1,
-                    max_row=data_sheet.max_row,
-                )
-                chart.add_data(data, titles_from_data=True)
-                chart.set_categories(categories)
-                chart_sheet.add_chart(chart, anchor)
+            _add_excel_comparison_charts(excel_data, data_sheet, chart_sheet)
 
-        figure = Figure(figsize=(12, 8), layout="constrained")
-        FigureCanvasAgg(figure)
-        count_axis, rate_axis = figure.subplots(2, 1)
-        positions = range(len(comparison))
-        labels = comparison["run_at"].map(str).tolist()
-        for metric in _COUNT_METRICS:
-            count_axis.plot(
-                positions,
-                comparison[metric],
-                marker="o",
-                label=metric.replace("_", " "),
-            )
-        count_axis.set_title("Record Counts per Run")
-        count_axis.set_ylabel("Records")
-        count_axis.legend()
-        count_axis.grid(True, alpha=0.3)
-
-        for metric in _RATE_METRICS:
-            rate_axis.plot(
-                positions,
-                comparison[metric],
-                marker="o",
-                label=metric.replace("_", " "),
-            )
-        rate_axis.set_title("Quality Rates per Run")
-        rate_axis.set_ylabel("Percent")
-        rate_axis.set_ylim(0, 100)
-        rate_axis.legend()
-        rate_axis.grid(True, alpha=0.3)
-
-        for axis in (count_axis, rate_axis):
-            axis.set_xticks(list(positions), labels, rotation=45, ha="right")
-            axis.set_xlabel("Run time")
-        figure.savefig(image_path, dpi=150)
+        _save_matplotlib_comparison_chart(comparison, image_path)
     except OSError:
         logging.exception("品質報表交叉比對檔案儲存失敗。")
         raise
