@@ -5,6 +5,7 @@ from .quality_report import (
     create_quality_report,
     generate_quality_report,
     save_quality_report,
+    save_quality_report_excel,
     setup_report,
 )
 
@@ -15,5 +16,6 @@ __all__ = [
     "create_quality_report",
     "generate_quality_report",
     "save_quality_report",
+    "save_quality_report_excel",
     "setup_report",
 ]

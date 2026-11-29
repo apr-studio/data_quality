@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import pandas as pd
+from openpyxl import load_workbook
 
 from reporting.quality_report import (
     REPORT_DIR,
@@ -131,10 +132,29 @@ class Report2Tests(unittest.TestCase):
             )
 
             self.assertTrue(expected_path.exists())
+            excel_path = expected_path.with_suffix(".xlsx")
+            self.assertTrue(excel_path.exists())
             self.assertEqual(
                 json.loads(expected_path.read_text(encoding="utf-8")),
                 result,
             )
+            workbook = load_workbook(excel_path, read_only=False)
+            self.assertEqual(workbook.sheetnames, ["摘要", "處理時間"])
+            summary_sheet = workbook["摘要"]
+            self.assertEqual(summary_sheet["A1"].value, "類別")
+            self.assertEqual(summary_sheet.freeze_panes, "A2")
+            self.assertEqual(summary_sheet.auto_filter.ref, "A1:C8")
+            self.assertEqual(summary_sheet["C2"].value, 1)
+            self.assertEqual(summary_sheet["C6"].value, 100.0)
+            self.assertEqual(
+                summary_sheet["C6"].number_format,
+                '0.00"%"',
+            )
+            self.assertEqual(
+                workbook["處理時間"].auto_filter.ref,
+                "A1:C10",
+            )
+            workbook.close()
             self.assertEqual(result["summary"]["total_records"], 1)
             report_time = result["report_time"]
             datetime.fromisoformat(report_time["started_at"])

@@ -7,6 +7,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional, TypedDict
 
+from openpyxl import Workbook
+from openpyxl.styles import Font, PatternFill
 import pandas as pd
 
 from infrastructure.paths import create_file_path
@@ -121,6 +123,65 @@ def save_quality_report(report: dict, output_path: Path) -> None:
         raise
 
 
+def save_quality_report_excel(report: dict, output_path: Path) -> None:
+    """將品質報表寫成含摘要與處理時間工作表的 Excel 檔案。"""
+    if not isinstance(report, dict):
+        raise ValueError("Report must be a dictionary.")
+    if not isinstance(output_path, Path):
+        raise ValueError("Output path must be a Path object.")
+
+    workbook = Workbook()
+    summary_sheet = workbook.active
+    summary_sheet.title = "摘要"
+    timing_sheet = workbook.create_sheet("處理時間")
+    headers = ("類別", "指標", "數值")
+
+    for sheet in (summary_sheet, timing_sheet):
+        sheet.append(headers)
+        sheet.freeze_panes = "A2"
+        sheet.auto_filter.ref = "A1:C1"
+        for cell in sheet[1]:
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill(
+                fill_type="solid",
+                fgColor="4472C4",
+            )
+        sheet.column_dimensions["A"].width = 22
+        sheet.column_dimensions["B"].width = 28
+        sheet.column_dimensions["C"].width = 24
+
+    def append_metrics(sheet, category: str, values: dict) -> None:
+        for metric, value in values.items():
+            if isinstance(value, dict):
+                append_metrics(sheet, category, value)
+            else:
+                sheet.append((category, metric.replace("_", " "), value))
+                if metric in {"valid_rate", "invalid_rate"}:
+                    sheet.cell(sheet.max_row, 3).number_format = '0.00"%"'
+
+    for section, values in report.items():
+        if not isinstance(values, dict):
+            continue
+        sheet = (
+            timing_sheet
+            if section in {"processing_time", "report_time"}
+            else summary_sheet
+        )
+        append_metrics(sheet, section.replace("_", " "), values)
+
+    for sheet in (summary_sheet, timing_sheet):
+        if sheet.max_row > 1:
+            sheet.auto_filter.ref = f"A1:C{sheet.max_row}"
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        workbook.save(output_path)
+        logging.info("Excel Data Quality Report 已儲存：%s", output_path)
+    except OSError:
+        logging.exception("Excel Data Quality Report 儲存失敗。")
+        raise
+
+
 def create_quality_report(
     df: pd.DataFrame,
     valid_df: pd.DataFrame,
@@ -129,7 +190,7 @@ def create_quality_report(
     output_path: Path,
     processing_time: Optional[ProcessingTime] = None,
 ) -> dict:
-    """產生品質統計並儲存至指定路徑。"""
+    """產生品質統計，並同時儲存 JSON 與 Excel 報表。"""
     report_started_at = datetime.now().astimezone()
     report_start = time.perf_counter()
     report = generate_quality_report(
@@ -147,4 +208,8 @@ def create_quality_report(
     }
     report["report_time"] = report_time
     save_quality_report(report=report, output_path=output_path)
+    save_quality_report_excel(
+        report=report,
+        output_path=output_path.with_suffix(".xlsx"),
+    )
     return report

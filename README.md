@@ -10,7 +10,7 @@
    - 計算有效資料的營收。
    - 以下資料會建立異常紀錄：商品單價缺失、單價小於零、數量缺失或無效、訂單已取消。
 3. **Load**：將異常寫入 `public.data_quality_issue_log`；唯一限制會避免重複新增。
-4. **Report**：產生每次執行獨立的 JSON 品質報表。
+4. **Report**：產生每次執行獨立的 JSON 與 Excel 品質報表。
 
 有效資料只會在轉換階段產生，不會寫回資料庫。
 
@@ -166,9 +166,10 @@ python main.py
 
 ```text
 reports/data_quality_YYYYMMDD_<run_id>.json
+reports/data_quality_YYYYMMDD_<run_id>.xlsx
 ```
 
-報表包含原始資料筆數、有效資料筆數、異常資料筆數、異常項目數量、有效率、異常率、本次新增筆數，以及處理時間資訊。
+JSON 報表保留供程式讀取；Excel 報表則分為「摘要」與「處理時間」工作表，並提供欄位篩選。兩種格式都包含原始資料筆數、有效資料筆數、異常資料筆數、異常項目數量、有效率、異常率、本次新增筆數，以及處理時間資訊。
 
 - `valid_rate` 與 `invalid_rate` 以百分比表示並四捨五入至小數點後兩位。
 - `invalid_records` 是有異常的不同 `order_item_id` 數量。
