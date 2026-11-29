@@ -2,10 +2,15 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import pandas as pd
+from openpyxl import load_workbook
 
-from reporting.report_comparison import compare_quality_reports
+from reporting.report_comparison import (
+    compare_quality_reports,
+    save_quality_report_comparison,
+)
 
 
 class ReportComparisonTests(unittest.TestCase):
@@ -111,6 +116,85 @@ class ReportComparisonTests(unittest.TestCase):
             result["report_file"].tolist(),
             ["first.json", "second.json"],
         )
+
+    def test_default_input_recursively_reads_configured_report_directory(self):
+        with TemporaryDirectory() as directory:
+            report_directory = (
+                Path(directory) / "reports" / "program" / "2026" / "11"
+            )
+            report_directory.mkdir(parents=True)
+            self.write_report(
+                report_directory,
+                "data_quality_first.json",
+                "2026-11-25T10:00:00+08:00",
+            )
+            self.write_report(
+                report_directory,
+                "data_quality_second.json",
+                "2026-11-25T11:00:00+08:00",
+            )
+
+            with patch(
+                "reporting.report_comparison.get_current_dir_path",
+                return_value=Path(directory),
+            ):
+                result = compare_quality_reports()
+
+        self.assertEqual(len(result), 2)
+        self.assertEqual(
+            result["report_file"].tolist(),
+            ["data_quality_first.json", "data_quality_second.json"],
+        )
+
+    def test_default_input_includes_flat_legacy_reports(self):
+        with TemporaryDirectory() as directory:
+            report_directory = Path(directory) / "reports"
+            report_directory.mkdir()
+            self.write_report(
+                report_directory,
+                "data_quality_first.json",
+                "2026-11-25T10:00:00+08:00",
+            )
+            self.write_report(
+                report_directory,
+                "data_quality_second.json",
+                "2026-11-25T11:00:00+08:00",
+            )
+
+            with patch(
+                "reporting.report_comparison.get_current_dir_path",
+                return_value=Path(directory),
+            ):
+                result = compare_quality_reports()
+
+        self.assertEqual(len(result), 2)
+
+    def test_exports_comparison_workbook_and_png_charts(self):
+        with TemporaryDirectory() as directory:
+            earlier = self.write_report(
+                directory,
+                "first.json",
+                "2026-11-25T10:00:00+08:00",
+            )
+            later = self.write_report(
+                directory,
+                "second.json",
+                "2026-11-25T11:00:00+08:00",
+            )
+            comparison = compare_quality_reports([earlier, later])
+            excel_path, image_path = save_quality_report_comparison(
+                comparison,
+                Path(directory) / "comparison.xlsx",
+            )
+
+            workbook = load_workbook(excel_path)
+            self.assertEqual(
+                workbook.sheetnames,
+                ["比較資料", "趨勢圖"],
+            )
+            self.assertEqual(len(workbook["趨勢圖"]._charts), 2)
+            workbook.close()
+            self.assertTrue(image_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
 
 
 if __name__ == "__main__":
