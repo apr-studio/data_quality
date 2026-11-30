@@ -36,7 +36,7 @@ def run_pipeline(conn, run_id: str) -> dict:
         logging.info("異常資料筆數：%s", len(issue_df))
 
         stage_start = time.perf_counter()
-        inserted_count = load_issues(conn, issue_df)
+        inserted_count = load_issues(conn, issue_df, run_id)
         load_seconds = time.perf_counter() - stage_start
         logging.info("資料載入完成！")
         logging.info("本次新增異常紀錄：%s", inserted_count)
@@ -63,6 +63,7 @@ def run_pipeline(conn, run_id: str) -> dict:
             processing_time=processing_time,
             excel_output_path=excel_report_path,
         )
+        # 產出歷史交叉報表與圖檔
         create_quality_report_comparison()
         logging.info("Pipeline 執行完成。")
         return report

@@ -15,7 +15,7 @@ class LoadIssuesTests(unittest.TestCase):
         issues = pd.DataFrame()
 
         with patch("etl.load.logging.info") as log_info:
-            result = load_issues(self.connection, issues)
+            result = load_issues(self.connection, issues, "run-123")
 
         self.assertEqual(result, 0)
         self.connection.cursor.assert_not_called()
@@ -40,7 +40,7 @@ class LoadIssuesTests(unittest.TestCase):
         )
         self.cursor.rowcount = 2
 
-        result = load_issues(self.connection, issues)
+        result = load_issues(self.connection, issues, "run-123")
 
         self.assertEqual(result, 2)
         self.cursor.executemany.assert_called_once()
@@ -55,8 +55,15 @@ class LoadIssuesTests(unittest.TestCase):
                     101,
                     "Invalid Quantity",
                     "Quantity must be greater than zero",
+                    "run-123",
                 ),
-                (2, 102, "Cancelled Order", "Order has been cancelled"),
+                (
+                    2,
+                    102,
+                    "Cancelled Order",
+                    "Order has been cancelled",
+                    "run-123",
+                ),
             ],
         )
 

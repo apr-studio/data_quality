@@ -21,7 +21,9 @@ class PipelineTests(unittest.TestCase):
             stack.enter_context(
                 patch("pipeline.transform_orders", return_value=(valid, issues))
             )
-            stack.enter_context(patch("pipeline.load_issues", return_value=0))
+            load_issues = stack.enter_context(
+                patch("pipeline.load_issues", return_value=0)
+            )
             compare_reports = stack.enter_context(
                 patch("pipeline.create_quality_report_comparison")
             )
@@ -43,6 +45,7 @@ class PipelineTests(unittest.TestCase):
             result = run_pipeline(conn=None, run_id="run-1")
 
         processing_time = create_report.call_args.kwargs["processing_time"]
+        load_issues.assert_called_once_with(None, issues, "run-1")
         self.assertEqual(result, expected_report)
         self.assertEqual(
             create_report.call_args.kwargs["output_path"],

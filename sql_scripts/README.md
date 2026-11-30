@@ -40,6 +40,7 @@
 | `order_id` | `varchar(20)` | 訂單編號。 |
 | `issue_type` | `varchar(50)` | 異常類型。 |
 | `issue_description` | `text` | 異常說明。 |
+| `run_id` | `varchar(64)` | 偵測此異常的 Pipeline 執行 ID；既有紀錄會回填為 `legacy`。 |
 | `detected_at` | `timestamp` | 偵測時間；未提供時資料庫預設為目前時間。 |
 
 此表另有唯一索引 `uq_issue_item_type`，限制相同 `order_item_id` 與 `issue_type` 不可重複。
@@ -71,7 +72,7 @@ psql -h localhost -p 5432 -U <DB_USER> -d <DB_NAME>
 
 ```psql
 \copy public.orders (order_item_id, order_id, order_date, customer_id, product_id, product_name, quantity, unit_price, status) FROM 'sql_scripts/insert_orders.csv' WITH (FORMAT csv, NULL '', ENCODING 'UTF8');
-\copy public.data_quality_issue_log (issue_id, order_item_id, order_id, issue_type, issue_description, detected_at) FROM 'sql_scripts/insert_data_quality_issue_log.csv' WITH (FORMAT csv, NULL '', ENCODING 'UTF8');
+\copy public.data_quality_issue_log (issue_id, order_item_id, order_id, issue_type, issue_description, run_id, detected_at) FROM 'sql_scripts/insert_data_quality_issue_log.csv' WITH (FORMAT csv, NULL '', ENCODING 'UTF8');
 ```
 
 匯入時明確列出欄位，因為 CSV 沒有標題列，且欄位順序必須與命令中的欄位清單一致。`NULL ''` 會將空白 CSV 欄位（範例訂單中的單價）轉成 SQL `NULL`。

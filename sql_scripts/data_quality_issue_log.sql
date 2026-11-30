@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS public.data_quality_issue_log
     order_id character varying(20) COLLATE pg_catalog."default",
     issue_type character varying(50) COLLATE pg_catalog."default",
     issue_description text COLLATE pg_catalog."default",
+    run_id character varying(64) COLLATE pg_catalog."default",
     detected_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT data_quality_issue_log_pkey PRIMARY KEY (issue_id)
 )
@@ -17,6 +18,17 @@ TABLESPACE pg_default;
 
 ALTER TABLE IF EXISTS public.data_quality_issue_log
     OWNER to elena;
+
+-- Add run_id to an existing table and backfill historical records.
+ALTER TABLE IF EXISTS public.data_quality_issue_log
+    ADD COLUMN IF NOT EXISTS run_id character varying(64);
+
+UPDATE public.data_quality_issue_log
+SET run_id = 'legacy'
+WHERE run_id IS NULL;
+
+ALTER TABLE IF EXISTS public.data_quality_issue_log
+    ALTER COLUMN run_id SET NOT NULL;
 -- Index: uq_issue_item_type
 
 -- DROP INDEX IF EXISTS public.uq_issue_item_type;

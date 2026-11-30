@@ -146,7 +146,7 @@ logging.info(
 資料庫需預先建立：
 
 - `public.orders`：至少包含 `order_item_id`、`order_id`、`unit_price`、`quantity` 和 `status`。
-- `public.data_quality_issue_log`：包含 `order_item_id`、`order_id`、`issue_type` 和 `issue_description`。
+- `public.data_quality_issue_log`：包含 `order_item_id`、`order_id`、`issue_type`、`issue_description` 和 `run_id`。
 
 `public.data_quality_issue_log` 的 `(order_item_id, issue_type)` 應設定唯一限制，以便重複執行時略過已存在的異常。
 

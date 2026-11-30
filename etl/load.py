@@ -3,7 +3,7 @@
 import logging
 
 
-def load_issues(conn, issue_df) -> int:
+def load_issues(conn, issue_df, run_id: str) -> int:
     """批次寫入異常紀錄，並回傳實際新增筆數。"""
     if issue_df.empty:
         logging.info("沒有異常資料需要寫入。")
@@ -14,9 +14,10 @@ def load_issues(conn, issue_df) -> int:
             order_item_id,
             order_id,
             issue_type,
-            issue_description
+            issue_description,
+            run_id
         )
-        VALUES (%s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s)
         ON CONFLICT (order_item_id, issue_type)
         DO NOTHING;
     """
@@ -26,6 +27,7 @@ def load_issues(conn, issue_df) -> int:
             ["order_item_id", "order_id", "issue_type", "issue_description"]
         ].itertuples(index=False, name=None)
     )
+    records = [(*record, run_id) for record in records]
 
     with conn.cursor() as cur:
         cur.executemany(query, records)
