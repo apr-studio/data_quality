@@ -5,7 +5,11 @@ from uuid import uuid4
 from rich.text import Text
 
 
-from infrastructure.database import get_connection
+from infrastructure.database import (
+    DatabaseConfigurationError,
+    DatabaseConnectionError,
+    get_connection,
+)
 from config.settings import CONSOLE_RUN_ID_MODE, OMIT_REPEATED_TIMES
 from logging_setup.setup import setup_logging, LOGGING_END
 from pipeline import run_pipeline
@@ -34,6 +38,9 @@ def main():
     try:
         with get_connection() as conn:
             run_pipeline(conn, run_id)
+    except (DatabaseConfigurationError, DatabaseConnectionError) as exc:
+        logging.exception("Pipeline 啟動失敗：%s", exc)
+        raise
     finally:
         logging.info("Pipeline 結束。")
         logging.info(LOGGING_END, extra={"raw_message": True})
