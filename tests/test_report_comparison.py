@@ -7,11 +7,13 @@ from unittest.mock import patch
 import pandas as pd
 from openpyxl import load_workbook
 
+from config.settings import COMPARISON_REPORT_DIR, ROOT_REPORT_DIR
 from reporting.report_comparison import (
     InsufficientReportsError,
     compare_quality_reports,
     create_quality_report_comparison,
     save_quality_report_comparison,
+    setup_comparison_report,
 )
 
 
@@ -170,6 +172,21 @@ class ReportComparisonTests(unittest.TestCase):
                 result = compare_quality_reports()
 
         self.assertEqual(len(result), 2)
+
+    def test_comparison_report_directory_is_under_report_root(self):
+        with patch(
+            "reporting.report_comparison.create_file_path",
+            return_value=Path("comparison.xlsx"),
+        ) as create:
+            result = setup_comparison_report()
+
+        self.assertEqual(result, Path("comparison.xlsx"))
+        dirname = create.call_args.kwargs["dirname"]
+        self.assertEqual(
+            Path(dirname).parts[:2],
+            (ROOT_REPORT_DIR, COMPARISON_REPORT_DIR),
+        )
+        self.assertEqual(len(Path(dirname).parts), 4)
 
     def test_exports_comparison_workbook_and_png_charts(self):
         with TemporaryDirectory() as directory:

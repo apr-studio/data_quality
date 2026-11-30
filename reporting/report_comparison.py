@@ -14,7 +14,11 @@ from openpyxl.chart import LineChart, Reference
 from openpyxl.worksheet.worksheet import Worksheet
 import pandas as pd
 
-from config.settings import COMPARISON_REPORT_DIR, JSON_REPORT_DIR
+from config.settings import (
+    COMPARISON_REPORT_DIR,
+    JSON_REPORT_DIR,
+    ROOT_REPORT_DIR,
+)
 from infrastructure.paths import create_file_path, get_current_dir_path, get_dirname
 
 
@@ -35,7 +39,7 @@ _COUNT_METRICS = (
 )
 _RATE_METRICS = ("valid_rate", "invalid_rate")
 _REPORT_GLOB = "data_quality_*.json"
-_DEFAULT_JSON_REPORT_DIR = "reports/program"
+_DEFAULT_JSON_REPORT_DIR = "program"
 
 
 class InsufficientReportsError(ValueError):
@@ -85,11 +89,15 @@ def compare_quality_reports(
     """依執行時間比較報表；未指定路徑時遞迴讀取設定的 JSON 報表目錄。"""
     if report_paths is None:
         project_path = get_current_dir_path()
-        report_directory = project_path / get_dirname(JSON_REPORT_DIR)
+        report_directory = project_path / get_dirname(
+            f"{ROOT_REPORT_DIR}/{JSON_REPORT_DIR}"
+        )
         paths = sorted(report_directory.rglob(_REPORT_GLOB))
         if JSON_REPORT_DIR == _DEFAULT_JSON_REPORT_DIR:
             legacy_paths = sorted(
-                (project_path / "reports").glob(_REPORT_GLOB)
+                (project_path / get_dirname(ROOT_REPORT_DIR)).glob(
+                    _REPORT_GLOB
+                )
             )
             paths_by_name = {path.name: path for path in legacy_paths}
             paths_by_name.update({path.name: path for path in paths})
@@ -144,7 +152,7 @@ def setup_comparison_report() -> Path:
     """建立本次交叉比對 Excel 報表的年月目錄及輸出路徑。"""
     now = datetime.now().astimezone()
     filename = f"quality_comparison_{now:%Y%m%d_%H%M%S}.xlsx"
-    dirname = f"{COMPARISON_REPORT_DIR}/{now:%Y/%m}"
+    dirname = f"{ROOT_REPORT_DIR}/{COMPARISON_REPORT_DIR}/{now:%Y/%m}"
     return create_file_path(dirname=dirname, filename=filename)
 
 

@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pandas as pd
 from openpyxl import load_workbook
 
-from config.settings import EXCEL_REPORT_DIR
+from config.settings import EXCEL_REPORT_DIR, ROOT_REPORT_DIR
 from reporting.quality_report import (
     ProcessingTime,
     REPORT_DIR,
@@ -46,7 +46,7 @@ class Report2Tests(unittest.TestCase):
         )
         self.assertEqual(
             excel_call.kwargs["dirname"],
-            f"{EXCEL_REPORT_DIR}/{year}/{month}",
+            f"{ROOT_REPORT_DIR}/{EXCEL_REPORT_DIR}/{year}/{month}",
         )
         filename = json_call.kwargs["filename"]
         self.assertRegex(

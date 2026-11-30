@@ -46,9 +46,10 @@ if OMIT_REPEATED_TIMES_VALUE not in ("true", "false"):
 
 OMIT_REPEATED_TIMES = OMIT_REPEATED_TIMES_VALUE == "true"
 
-JSON_REPORT_DIR = os.getenv("JSON_REPORT_DIR", "reports/program").strip()
-EXCEL_REPORT_DIR = os.getenv("EXCEL_REPORT_DIR", "reports/excel").strip()
+ROOT_REPORT_DIR = os.getenv("ROOT_REPORT_DIR", "reports").strip()
+JSON_REPORT_DIR = os.getenv("JSON_REPORT_DIR", "program").strip()
+EXCEL_REPORT_DIR = os.getenv("EXCEL_REPORT_DIR", "excel").strip()
 COMPARISON_REPORT_DIR = os.getenv(
     "COMPARISON_REPORT_DIR",
-    "reports/comparison",
+    "comparison",
 ).strip()

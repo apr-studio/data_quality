@@ -171,7 +171,7 @@ reports/excel/YYYY/MM/data_quality_YYYYMMDD_<run_id>.xlsx
 
 JSON 報表保留供程式讀取；Excel 報表則分為「摘要」與「處理時間」工作表，並提供欄位篩選。兩種格式都包含原始資料筆數、有效資料筆數、異常資料筆數、異常項目數量、有效率、異常率、本次新增筆數，以及處理時間資訊。
 
-可在 `.env.local` 分別設定 `JSON_REPORT_DIR`、`EXCEL_REPORT_DIR` 與 `COMPARISON_REPORT_DIR`；三者皆為相對於專案根目錄的資料夾路徑。系統會在各目錄下依年月建立子資料夾。
+可在 `.env.local` 以 `ROOT_REPORT_DIR` 設定報表根目錄（相對於專案根目錄），並以 `JSON_REPORT_DIR`、`EXCEL_REPORT_DIR` 與 `COMPARISON_REPORT_DIR` 設定各類報表在根目錄下的子目錄。系統會在各目錄下依年月建立子資料夾。
 
 - `valid_rate` 與 `invalid_rate` 以百分比表示並四捨五入至小數點後兩位。
 - `invalid_records` 是有異常的不同 `order_item_id` 數量。

@@ -11,11 +11,15 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 import pandas as pd
 
-from config.settings import EXCEL_REPORT_DIR, JSON_REPORT_DIR
+from config.settings import (
+    EXCEL_REPORT_DIR,
+    JSON_REPORT_DIR,
+    ROOT_REPORT_DIR,
+)
 from infrastructure.paths import create_file_path
 
 
-REPORT_DIR = JSON_REPORT_DIR
+REPORT_DIR = f"{ROOT_REPORT_DIR}/{JSON_REPORT_DIR}"
 REPORT_FILENAME = "data_quality.json"
 
 
@@ -44,7 +48,7 @@ def setup_report(run_id: str) -> Path:
     report_name = Path(REPORT_FILENAME)
     filename = f"{report_name.stem}_{now:%Y%m%d}_{run_id}{report_name.suffix}"
     return create_file_path(
-        dirname=f"{JSON_REPORT_DIR}/{now:%Y/%m}",
+        dirname=f"{REPORT_DIR}/{now:%Y/%m}",
         filename=filename,
     )
 
@@ -56,11 +60,11 @@ def setup_report_paths(run_id: str) -> tuple[Path, Path]:
     filename = f"{report_name.stem}_{now:%Y%m%d}_{run_id}"
     year_month = now.strftime("%Y/%m")
     json_path = create_file_path(
-        dirname=f"{JSON_REPORT_DIR}/{year_month}",
+        dirname=f"{REPORT_DIR}/{year_month}",
         filename=f"{filename}{report_name.suffix}",
     )
     excel_path = create_file_path(
-        dirname=f"{EXCEL_REPORT_DIR}/{year_month}",
+        dirname=f"{ROOT_REPORT_DIR}/{EXCEL_REPORT_DIR}/{year_month}",
         filename=f"{filename}.xlsx",
     )
     return json_path, excel_path
