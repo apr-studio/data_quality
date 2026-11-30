@@ -3,8 +3,11 @@
 import pandas as pd
 
 
+FETCH_BATCH_SIZE = 10_000
+
+
 def extract_orders(conn) -> pd.DataFrame:
-    """執行訂單查詢，並將資料庫欄位名稱轉為 DataFrame 欄位。"""
+    """分批執行訂單查詢，並將資料庫欄位名稱轉為 DataFrame 欄位。"""
     query = """
         SELECT
             order_item_id,
@@ -16,9 +19,12 @@ def extract_orders(conn) -> pd.DataFrame:
         ORDER BY order_item_id;
     """
 
-    with conn.cursor() as cur:
+    with conn.cursor(name="extract_orders") as cur:
         cur.execute(query)
-        rows = cur.fetchall()
         columns = [description.name for description in cur.description]
 
-    return pd.DataFrame(rows, columns=columns)
+        def iter_rows():
+            while batch := cur.fetchmany(FETCH_BATCH_SIZE):
+                yield from batch
+
+        return pd.DataFrame.from_records(iter_rows(), columns=columns)

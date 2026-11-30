@@ -18,13 +18,21 @@ class ExtractOrdersTests(unittest.TestCase):
         ]
 
     def test_extracts_rows_with_database_column_names(self):
-        self.cursor.fetchall.return_value = [
-            (2, 102, 3.5, 1, "Completed"),
-            (1, 101, 2.0, 4, "Completed"),
+        self.cursor.fetchmany.side_effect = [
+            [(2, 102, 3.5, 1, "Completed")],
+            [(1, 101, 2.0, 4, "Completed")],
+            [],
         ]
 
         result = extract_orders(self.connection)
 
+        self.assertEqual(self.cursor.fetchmany.call_count, 3)
+        self.assertTrue(
+            all(
+                call.args == (10_000,)
+                for call in self.cursor.fetchmany.call_args_list
+            )
+        )
         self.assertEqual(
             result.columns.tolist(),
             ["order_item_id", "order_id", "unit_price", "quantity", "status"],
@@ -50,7 +58,7 @@ class ExtractOrdersTests(unittest.TestCase):
         )
 
     def test_extracts_empty_result_with_database_columns(self):
-        self.cursor.fetchall.return_value = []
+        self.cursor.fetchmany.return_value = []
 
         result = extract_orders(self.connection)
 
@@ -61,10 +69,11 @@ class ExtractOrdersTests(unittest.TestCase):
         )
 
     def test_queries_orders_in_item_id_order(self):
-        self.cursor.fetchall.return_value = []
+        self.cursor.fetchmany.return_value = []
 
         extract_orders(self.connection)
 
+        self.connection.cursor.assert_called_once_with(name="extract_orders")
         self.cursor.execute.assert_called_once()
         query = self.cursor.execute.call_args.args[0]
         self.assertIn("FROM public.orders", query)

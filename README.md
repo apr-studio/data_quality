@@ -4,7 +4,7 @@
 
 ## Pipeline 流程
 
-1. **Extract**：讀取 `public.orders` 的訂單資料。
+1. **Extract**：使用 PostgreSQL server-side cursor，每批讀取 10,000 筆 `public.orders` 訂單資料，避免一次將查詢結果全部緩存在資料庫驅動程式中。後續流程仍會建立完整的 DataFrame，因此總記憶體用量仍會隨資料筆數增加。
 2. **Transform**：
    - 已完成、單價不為空且不小於零、數量大於零的明細視為有效資料。
    - 計算有效資料的營收。
