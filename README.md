@@ -10,7 +10,7 @@
    - 計算有效資料的營收。
    - 以下資料會建立異常紀錄：商品單價缺失、單價小於零、數量缺失或無效、訂單已取消。
 3. **Load**：將異常寫入 `public.data_quality_issue_log`；唯一限制會避免重複新增。
-4. **Report**：產生每次執行獨立的 JSON 與 Excel 品質報表，並在累積至少兩份有效報表後更新交叉比對圖表。
+4. **Report**：產生每次執行獨立的 JSON 與 Excel 品質報表。
 
 有效資料只會在轉換階段產生，不會寫回資料庫。
 
@@ -182,6 +182,12 @@ JSON 報表保留供程式讀取；Excel 報表則分為「摘要」與「處理
 
 ### 跨報表比較
 
+跨次比較是獨立流程，不會在 `main.py` 執行 ETL 時自動啟動，也不需要資料庫連線。累積至少兩份有效報表後，在專案根目錄執行：
+
+```bash
+python compare_reports.py
+```
+
 可在 Python 程式或 Notebook 中比較多次執行的報表。比較結果會依執行時間排序，並提供各指標相對於前一份報表的差值：
 
 ```python
@@ -203,8 +209,6 @@ print(f"PNG 圖表：{chart_path}")
 
 未指定路徑時，會遞迴讀取 `JSON_REPORT_DIR` 下各年月資料夾的 JSON 報表。比較結果與兩張趨勢圖（資料筆數、品質率）會輸出至 `COMPARISON_REPORT_DIR/YYYY/MM/`，分別為含圖表的 Excel 檔與 PNG 圖片。至少需要兩份含有效時間戳的報表；比較時優先使用含時區的 `processing_time.started_at`，若沒有則使用 `report_time.started_at`。兩者皆缺少的報表會記錄警告並略過。比較前請確認報表使用相同資料範圍與品質規則。`inserted_count` 是該次新寫入資料庫的異常數，不等同於 `issue_count`。
 
-Pipeline 會在本次 JSON 與 Excel 報表成功儲存後自動執行交叉比對；若有效報表不足兩份，會記錄略過訊息，不影響本次 ETL 結果。
-
 ## 測試
 
 測試使用 Python 內建的 `unittest`，不需要連接 PostgreSQL：
@@ -221,6 +225,7 @@ python -m unittest discover -s tests -p "test_extract.py" -v
 python -m unittest discover -s tests -p "test_etl_logging.py" -v
 python -m unittest discover -s tests -p "test_db.py" -v
 python -m unittest discover -s tests -p "test_report_comparison.py" -v
+python -m unittest discover -s tests -p "test_compare_reports.py" -v
 ```
 
 資料庫載入需要透過 `python main.py` 執行完整流程。
@@ -230,6 +235,7 @@ python -m unittest discover -s tests -p "test_report_comparison.py" -v
 ```text
 .
 ├── main.py            # Pipeline CLI 入口
+├── compare_reports.py # 跨次報表比較 CLI 入口
 ├── pipeline.py        # ETL Pipeline 編排
 ├── config/
 │   └── settings.py    # 環境變數設定

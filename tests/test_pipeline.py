@@ -24,9 +24,6 @@ class PipelineTests(unittest.TestCase):
             load_issues = stack.enter_context(
                 patch("pipeline.load_issues", return_value=0)
             )
-            compare_reports = stack.enter_context(
-                patch("pipeline.create_quality_report_comparison")
-            )
             stack.enter_context(
                 patch(
                     "pipeline.setup_report_paths",
@@ -55,7 +52,6 @@ class PipelineTests(unittest.TestCase):
             create_report.call_args.kwargs["excel_output_path"],
             Path("/tmp/report.xlsx"),
         )
-        compare_reports.assert_called_once_with()
         started_at = datetime.fromisoformat(processing_time["started_at"])
         finished_at = datetime.fromisoformat(processing_time["finished_at"])
         self.assertIsNotNone(started_at.tzinfo)
