@@ -2,8 +2,14 @@
 
 import logging
 
+import pandas as pd
+from psycopg import Connection
+from psycopg.rows import TupleRow
 
-def load_issues(conn, issue_df, run_id: str) -> int:
+
+def load_issues(
+    conn: Connection[TupleRow], issue_df: pd.DataFrame, run_id: str
+) -> int:
     """批次寫入異常紀錄，並回傳實際新增筆數。"""
     if issue_df.empty:
         logging.info("沒有異常資料需要寫入。")

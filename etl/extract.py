@@ -1,12 +1,14 @@
 # 從 PostgreSQL 擷取訂單資料。
 
 import pandas as pd
+from psycopg import Connection
+from psycopg.rows import TupleRow
 
 
 FETCH_BATCH_SIZE = 10_000
 
 
-def extract_orders(conn) -> pd.DataFrame:
+def extract_orders(conn: Connection[TupleRow]) -> pd.DataFrame:
     """分批執行訂單查詢，並將資料庫欄位名稱轉為 DataFrame 欄位。"""
     query = """
         SELECT

@@ -4,6 +4,9 @@ import logging
 import time
 from datetime import datetime
 
+from psycopg import Connection
+from psycopg.rows import TupleRow
+
 from etl.extract import extract_orders
 from etl.load import load_issues
 from quality.rules import transform_orders
@@ -14,7 +17,7 @@ from reporting.quality_report import (
 )
 
 
-def run_pipeline(conn, run_id: str) -> dict:
+def run_pipeline(conn: Connection[TupleRow], run_id: str) -> dict:
     """依序執行 ETL 並產生本次執行的品質報表。"""
     start_time = time.perf_counter()
     started_at = datetime.now().astimezone().isoformat(timespec="milliseconds")

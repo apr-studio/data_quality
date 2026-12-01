@@ -1,6 +1,8 @@
 # 資料庫連線與設定驗證模組。
 
 import psycopg
+from psycopg import Connection
+from psycopg.rows import TupleRow
 
 from config.settings import (
     DB_HOST,
@@ -66,7 +68,7 @@ def validate_db_config() -> None:
         )
 
 
-def get_connection():
+def get_connection() -> Connection[TupleRow]:
     """建立 PostgreSQL 連線；設定或連線失敗時拋出具名例外。"""
     try:
         validate_db_config()

@@ -3,7 +3,7 @@
 import pandas as pd
 
 
-def transform_orders(df):
+def transform_orders(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """檢查訂單欄位，分離有效資料與異常資料並計算營收。"""
     if not isinstance(df, pd.DataFrame):
         raise ValueError("Orders input must be a pandas DataFrame.")

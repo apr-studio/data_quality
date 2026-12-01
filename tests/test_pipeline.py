@@ -2,9 +2,12 @@ import unittest
 from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import patch
+from typing import cast
+from unittest.mock import Mock, patch
 
 import pandas as pd
+from psycopg import Connection
+from psycopg.rows import TupleRow
 
 from pipeline import run_pipeline
 
@@ -15,6 +18,7 @@ class PipelineTests(unittest.TestCase):
         valid = source.copy()
         issues = pd.DataFrame()
         expected_report = {"summary": {}}
+        conn = cast(Connection[TupleRow], Mock(spec=Connection))
 
         with ExitStack() as stack:
             stack.enter_context(patch("pipeline.extract_orders", return_value=source))
@@ -39,10 +43,10 @@ class PipelineTests(unittest.TestCase):
                     return_value=expected_report,
                 )
             )
-            result = run_pipeline(conn=None, run_id="run-1")
+            result = run_pipeline(conn=conn, run_id="run-1")
 
         processing_time = create_report.call_args.kwargs["processing_time"]
-        load_issues.assert_called_once_with(None, issues, "run-1")
+        load_issues.assert_called_once_with(conn, issues, "run-1")
         self.assertEqual(result, expected_report)
         self.assertEqual(
             create_report.call_args.kwargs["output_path"],
