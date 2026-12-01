@@ -2,8 +2,9 @@ import unittest
 from contextlib import ExitStack
 from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import cast
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pandas as pd
 from psycopg import Connection
@@ -19,6 +20,7 @@ class PipelineTests(unittest.TestCase):
         issues = pd.DataFrame()
         expected_report = {"summary": {}}
         conn = cast(Connection[TupleRow], Mock(spec=Connection))
+        conn.transaction.return_value = MagicMock()
 
         with ExitStack() as stack:
             stack.enter_context(patch("pipeline.extract_orders", return_value=source))
@@ -68,6 +70,99 @@ class PipelineTests(unittest.TestCase):
         self.assertTrue(
             all(duration >= 0 for duration in processing_time["stages"].values())
         )
+
+    def test_removes_partial_reports_when_report_creation_fails(self):
+        source = pd.DataFrame({"order_item_id": [1]})
+        valid = source.copy()
+        issues = pd.DataFrame()
+        conn = cast(Connection[TupleRow], Mock(spec=Connection))
+        transaction = MagicMock()
+        conn.transaction.return_value = transaction
+
+        with TemporaryDirectory() as temp_dir:
+            json_path = Path(temp_dir) / "report.json"
+            excel_path = Path(temp_dir) / "report.xlsx"
+
+            def fail_report_creation(**kwargs):
+                kwargs["output_path"].write_text("partial", encoding="utf-8")
+                raise OSError("report write failed")
+
+            with ExitStack() as stack:
+                stack.enter_context(
+                    patch("pipeline.extract_orders", return_value=source)
+                )
+                stack.enter_context(
+                    patch(
+                        "pipeline.transform_orders",
+                        return_value=(valid, issues),
+                    )
+                )
+                stack.enter_context(patch("pipeline.load_issues", return_value=0))
+                stack.enter_context(
+                    patch(
+                        "pipeline.setup_report_paths",
+                        return_value=(json_path, excel_path),
+                    )
+                )
+                stack.enter_context(
+                    patch(
+                        "pipeline.create_quality_report",
+                        side_effect=fail_report_creation,
+                    )
+                )
+
+                with self.assertRaisesRegex(OSError, "report write failed"):
+                    run_pipeline(conn=conn, run_id="run-1")
+
+            self.assertFalse(json_path.exists())
+            self.assertFalse(excel_path.exists())
+            transaction.__exit__.assert_called_once()
+            self.assertIs(transaction.__exit__.call_args.args[0], OSError)
+
+    def test_removes_reports_when_database_commit_fails(self):
+        source = pd.DataFrame({"order_item_id": [1]})
+        valid = source.copy()
+        issues = pd.DataFrame()
+        conn = cast(Connection[TupleRow], Mock(spec=Connection))
+        transaction = MagicMock()
+        transaction.__exit__.side_effect = RuntimeError("commit failed")
+        conn.transaction.return_value = transaction
+
+        with TemporaryDirectory() as temp_dir:
+            json_path = Path(temp_dir) / "report.json"
+            excel_path = Path(temp_dir) / "report.xlsx"
+
+            def create_reports(**kwargs):
+                kwargs["output_path"].write_text("json", encoding="utf-8")
+                kwargs["excel_output_path"].write_text("excel", encoding="utf-8")
+                return {"summary": {}}
+
+            with ExitStack() as stack:
+                stack.enter_context(
+                    patch("pipeline.extract_orders", return_value=source)
+                )
+                stack.enter_context(
+                    patch(
+                        "pipeline.transform_orders",
+                        return_value=(valid, issues),
+                    )
+                )
+                stack.enter_context(patch("pipeline.load_issues", return_value=0))
+                stack.enter_context(
+                    patch(
+                        "pipeline.setup_report_paths",
+                        return_value=(json_path, excel_path),
+                    )
+                )
+                stack.enter_context(
+                    patch("pipeline.create_quality_report", side_effect=create_reports)
+                )
+
+                with self.assertRaisesRegex(RuntimeError, "commit failed"):
+                    run_pipeline(conn=conn, run_id="run-1")
+
+            self.assertFalse(json_path.exists())
+            self.assertFalse(excel_path.exists())
 
 
 if __name__ == "__main__":

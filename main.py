@@ -2,6 +2,7 @@
 
 import logging
 from uuid import uuid4
+
 from rich.text import Text
 
 
@@ -36,11 +37,16 @@ def main():
         )
 
     try:
-        with get_connection() as conn:
-            run_pipeline(conn, run_id)
-    except (DatabaseConfigurationError, DatabaseConnectionError) as exc:
-        logging.exception("Pipeline 啟動失敗：%s", exc)
-        raise
+        connection_entered = False
+        try:
+            with get_connection() as conn:
+                connection_entered = True
+                run_pipeline(conn, run_id)
+        except (DatabaseConfigurationError, DatabaseConnectionError) as exc:
+            if not connection_entered:
+                logging.exception("Pipeline 啟動失敗：%s", exc)
+            raise
+
     finally:
         logging.info("Pipeline 結束。")
         logging.info(LOGGING_END, extra={"raw_message": True})
