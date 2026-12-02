@@ -1,10 +1,9 @@
 import json
-import unittest
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 from openpyxl import load_workbook
 
 from config.settings import COMPARISON_REPORT_DIR, ROOT_REPORT_DIR
@@ -17,250 +16,189 @@ from reporting.report_comparison import (
 )
 
 
-class ReportComparisonTests(unittest.TestCase):
-    def write_report(self, directory, filename, started_at, **overrides):
-        report = {
-            "processing_time": {"started_at": started_at},
-            "summary": {
-                "total_records": 10,
-                "valid_records": 8,
-                "invalid_records": 2,
-                "issue_count": 3,
-            },
-            "quality_rates": {"valid_rate": 80.0, "invalid_rate": 20.0},
-            "load_statistics": {"inserted_count": 2},
-        }
-        report.update(overrides)
-        path = Path(directory) / filename
-        path.write_text(json.dumps(report), encoding="utf-8")
-        return path
+def write_report(directory, filename, started_at, **overrides):
+    report = {
+        "processing_time": {"started_at": started_at},
+        "summary": {
+            "total_records": 10,
+            "valid_records": 8,
+            "invalid_records": 2,
+            "issue_count": 3,
+        },
+        "quality_rates": {"valid_rate": 80.0, "invalid_rate": 20.0},
+        "load_statistics": {"inserted_count": 2},
+    }
+    report.update(overrides)
+    path = Path(directory) / filename
+    path.write_text(json.dumps(report), encoding="utf-8")
+    return path
 
-    def test_sorts_reports_and_calculates_metric_changes(self):
-        with TemporaryDirectory() as directory:
-            later = self.write_report(
-                directory,
-                "later.json",
-                "2026-11-25T12:00:00+08:00",
-                summary={
-                    "total_records": 12,
-                    "valid_records": 9,
-                    "invalid_records": 3,
-                    "issue_count": 4,
-                },
-                quality_rates={"valid_rate": 75.0, "invalid_rate": 25.0},
-                load_statistics={"inserted_count": 1},
-            )
-            earlier = self.write_report(
-                directory,
-                "earlier.json",
-                "2026-11-25T11:00:00+08:00",
-            )
 
-            result = compare_quality_reports([later, earlier])
+def test_sorts_reports_and_calculates_metric_changes(tmp_path):
+    later = write_report(
+        tmp_path, "later.json", "2026-11-25T12:00:00+08:00",
+        summary={
+            "total_records": 12,
+            "valid_records": 9,
+            "invalid_records": 3,
+            "issue_count": 4,
+        },
+        quality_rates={"valid_rate": 75.0, "invalid_rate": 25.0},
+        load_statistics={"inserted_count": 1},
+    )
+    earlier = write_report(
+        tmp_path, "earlier.json", "2026-11-25T11:00:00+08:00"
+    )
 
-        self.assertEqual(
-            result["report_file"].tolist(),
-            ["earlier.json", "later.json"],
-        )
-        self.assertTrue(pd.isna(result["invalid_records_change"].iloc[0]))
-        self.assertEqual(result["invalid_records_change"].iloc[1], 1)
-        self.assertEqual(result["valid_rate_change"].iloc[1], -5.0)
-        self.assertEqual(result["inserted_count_change"].iloc[1], -1)
+    result = compare_quality_reports([later, earlier])
 
-    def test_requires_at_least_two_reports(self):
-        with self.assertRaisesRegex(ValueError, "At least two"):
-            compare_quality_reports([])
+    assert result["report_file"].tolist() == ["earlier.json", "later.json"]
+    assert pd.isna(result["invalid_records_change"].iloc[0])
+    assert result["invalid_records_change"].iloc[1] == 1
+    assert result["valid_rate_change"].iloc[1] == -5.0
+    assert result["inserted_count_change"].iloc[1] == -1
 
-    def test_rejects_report_without_timezone(self):
-        with TemporaryDirectory() as directory:
-            first = self.write_report(
-                directory, "first.json", "2026-11-25T11:00:00"
-            )
-            second = self.write_report(
-                directory, "second.json", "2026-11-25T12:00:00+08:00"
-            )
 
-            with self.assertRaisesRegex(ValueError, "timezone"):
-                compare_quality_reports([first, second])
+def test_requires_at_least_two_reports():
+    with pytest.raises(ValueError, match="At least two"):
+        compare_quality_reports([])
 
-    def test_skips_report_without_run_timestamp(self):
-        with TemporaryDirectory() as directory:
-            first = self.write_report(
-                directory, "first.json", "2026-11-25T11:00:00+08:00"
-            )
-            second = self.write_report(
-                directory, "second.json", "2026-11-25T12:00:00+08:00"
-            )
-            report = json.loads(second.read_text(encoding="utf-8"))
-            del report["processing_time"]
-            second.write_text(json.dumps(report), encoding="utf-8")
 
-            with self.assertLogs(level="WARNING"):
-                with self.assertRaisesRegex(ValueError, "At least two reports"):
-                    compare_quality_reports([first, second])
+def test_rejects_report_without_timezone(tmp_path):
+    first = write_report(tmp_path, "first.json", "2026-11-25T11:00:00")
+    second = write_report(tmp_path, "second.json", "2026-11-25T12:00:00+08:00")
+    with pytest.raises(ValueError, match="timezone"):
+        compare_quality_reports([first, second])
 
-    def test_falls_back_to_report_time(self):
-        with TemporaryDirectory() as directory:
-            first = self.write_report(
-                directory, "first.json", "2026-11-25T11:00:00+08:00"
-            )
-            second = self.write_report(
-                directory, "second.json", "2026-11-25T12:00:00+08:00"
-            )
-            report = json.loads(second.read_text(encoding="utf-8"))
-            del report["processing_time"]
-            report["report_time"] = {
-                "started_at": "2026-11-25T12:00:00+08:00"
-            }
-            second.write_text(json.dumps(report), encoding="utf-8")
 
-            result = compare_quality_reports([first, second])
+def test_skips_report_without_run_timestamp(tmp_path, caplog):
+    first = write_report(tmp_path, "first.json", "2026-11-25T11:00:00+08:00")
+    second = write_report(tmp_path, "second.json", "2026-11-25T12:00:00+08:00")
+    report = json.loads(second.read_text(encoding="utf-8"))
+    del report["processing_time"]
+    second.write_text(json.dumps(report), encoding="utf-8")
 
-        self.assertEqual(
-            result["report_file"].tolist(),
-            ["first.json", "second.json"],
-        )
+    with caplog.at_level("WARNING"):
+        with pytest.raises(ValueError, match="At least two reports"):
+            compare_quality_reports([first, second])
 
-    def test_default_input_recursively_reads_configured_report_directory(self):
-        with TemporaryDirectory() as directory:
-            report_directory = (
-                Path(directory) / "reports" / "program" / "2026" / "11"
-            )
-            report_directory.mkdir(parents=True)
-            self.write_report(
-                report_directory,
-                "data_quality_first.json",
-                "2026-11-25T10:00:00+08:00",
-            )
-            self.write_report(
-                report_directory,
-                "data_quality_second.json",
-                "2026-11-25T11:00:00+08:00",
-            )
 
-            with patch(
-                "reporting.report_comparison.get_current_dir_path",
-                return_value=Path(directory),
-            ):
-                result = compare_quality_reports()
+def test_falls_back_to_report_time(tmp_path):
+    first = write_report(tmp_path, "first.json", "2026-11-25T11:00:00+08:00")
+    second = write_report(tmp_path, "second.json", "2026-11-25T12:00:00+08:00")
+    report = json.loads(second.read_text(encoding="utf-8"))
+    del report["processing_time"]
+    report["report_time"] = {"started_at": "2026-11-25T12:00:00+08:00"}
+    second.write_text(json.dumps(report), encoding="utf-8")
 
-        self.assertEqual(len(result), 2)
-        self.assertEqual(
-            result["report_file"].tolist(),
-            ["data_quality_first.json", "data_quality_second.json"],
-        )
+    result = compare_quality_reports([first, second])
 
-    def test_default_input_includes_flat_legacy_reports(self):
-        with TemporaryDirectory() as directory:
-            report_directory = Path(directory) / "reports"
-            report_directory.mkdir()
-            self.write_report(
-                report_directory,
-                "data_quality_first.json",
-                "2026-11-25T10:00:00+08:00",
-            )
-            self.write_report(
-                report_directory,
-                "data_quality_second.json",
-                "2026-11-25T11:00:00+08:00",
-            )
+    assert result["report_file"].tolist() == ["first.json", "second.json"]
 
-            with patch(
-                "reporting.report_comparison.get_current_dir_path",
-                return_value=Path(directory),
-            ):
-                result = compare_quality_reports()
 
-        self.assertEqual(len(result), 2)
+def test_default_input_recursively_reads_configured_report_directory(tmp_path):
+    report_directory = tmp_path / "reports" / "program" / "2026" / "11"
+    report_directory.mkdir(parents=True)
+    write_report(report_directory, "data_quality_first.json", "2026-11-25T10:00:00+08:00")
+    write_report(report_directory, "data_quality_second.json", "2026-11-25T11:00:00+08:00")
+    with patch(
+        "reporting.report_comparison.get_current_dir_path",
+        return_value=tmp_path,
+    ):
+        result = compare_quality_reports()
 
-    def test_comparison_report_directory_is_under_report_root(self):
-        with patch(
-            "reporting.report_comparison.create_file_path",
+    assert len(result) == 2
+    assert result["report_file"].tolist() == [
+        "data_quality_first.json",
+        "data_quality_second.json",
+    ]
+
+
+def test_default_input_includes_flat_legacy_reports(tmp_path):
+    report_directory = tmp_path / "reports"
+    report_directory.mkdir()
+    write_report(report_directory, "data_quality_first.json", "2026-11-25T10:00:00+08:00")
+    write_report(report_directory, "data_quality_second.json", "2026-11-25T11:00:00+08:00")
+    with patch(
+        "reporting.report_comparison.get_current_dir_path",
+        return_value=tmp_path,
+    ):
+        result = compare_quality_reports()
+
+    assert len(result) == 2
+
+
+def test_comparison_report_directory_is_under_report_root():
+    with patch(
+        "reporting.report_comparison.create_file_path",
+        return_value=Path("comparison.xlsx"),
+    ) as create:
+        result = setup_comparison_report()
+
+    assert result == Path("comparison.xlsx")
+    dirname = create.call_args.kwargs["dirname"]
+    assert Path(dirname).parts[:2] == (ROOT_REPORT_DIR, COMPARISON_REPORT_DIR)
+    assert len(Path(dirname).parts) == 4
+
+
+def test_exports_comparison_workbook_and_png_charts(tmp_path):
+    earlier = write_report(tmp_path, "first.json", "2026-11-25T10:00:00+08:00")
+    later = write_report(tmp_path, "second.json", "2026-11-25T11:00:00+08:00")
+    comparison = compare_quality_reports([earlier, later])
+    excel_path, image_path = save_quality_report_comparison(
+        comparison,
+        tmp_path / "comparison.xlsx",
+    )
+
+    workbook = load_workbook(excel_path)
+    assert workbook.sheetnames == ["比較資料", "趨勢圖"]
+    assert len(workbook["趨勢圖"]._charts) == 2
+    workbook.close()
+    assert image_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_integration_function_exports_comparison_results():
+    comparison = pd.DataFrame({"run_at": []})
+    expected_paths = (Path("comparison.xlsx"), Path("comparison.png"))
+    with (
+        patch(
+            "reporting.report_comparison.compare_quality_reports",
+            return_value=comparison,
+        ) as compare_reports,
+        patch(
+            "reporting.report_comparison.setup_comparison_report",
             return_value=Path("comparison.xlsx"),
-        ) as create:
-            result = setup_comparison_report()
+        ) as setup_report,
+        patch(
+            "reporting.report_comparison.save_quality_report_comparison",
+            return_value=expected_paths,
+        ) as save_report,
+    ):
+        result = create_quality_report_comparison()
 
-        self.assertEqual(result, Path("comparison.xlsx"))
-        dirname = create.call_args.kwargs["dirname"]
-        self.assertEqual(
-            Path(dirname).parts[:2],
-            (ROOT_REPORT_DIR, COMPARISON_REPORT_DIR),
-        )
-        self.assertEqual(len(Path(dirname).parts), 4)
+    assert result == expected_paths
+    compare_reports.assert_called_once_with()
+    setup_report.assert_called_once_with()
+    save_report.assert_called_once_with(
+        comparison=comparison,
+        output_path=Path("comparison.xlsx"),
+    )
 
-    def test_exports_comparison_workbook_and_png_charts(self):
-        with TemporaryDirectory() as directory:
-            earlier = self.write_report(
-                directory,
-                "first.json",
-                "2026-11-25T10:00:00+08:00",
-            )
-            later = self.write_report(
-                directory,
-                "second.json",
-                "2026-11-25T11:00:00+08:00",
-            )
-            comparison = compare_quality_reports([earlier, later])
-            excel_path, image_path = save_quality_report_comparison(
-                comparison,
-                Path(directory) / "comparison.xlsx",
-            )
 
-            workbook = load_workbook(excel_path)
-            self.assertEqual(
-                workbook.sheetnames,
-                ["比較資料", "趨勢圖"],
-            )
-            self.assertEqual(len(workbook["趨勢圖"]._charts), 2)
-            workbook.close()
-            self.assertTrue(image_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
-
-    def test_integration_function_exports_comparison_results(self):
-        comparison = pd.DataFrame({"run_at": []})
-        expected_paths = (Path("comparison.xlsx"), Path("comparison.png"))
-
-        with (
-            patch(
-                "reporting.report_comparison.compare_quality_reports",
-                return_value=comparison,
-            ) as compare_reports,
-            patch(
-                "reporting.report_comparison.setup_comparison_report",
-                return_value=Path("comparison.xlsx"),
-            ) as setup_report,
-            patch(
-                "reporting.report_comparison.save_quality_report_comparison",
-                return_value=expected_paths,
-            ) as save_report,
-        ):
-            result = create_quality_report_comparison()
-
-        self.assertEqual(result, expected_paths)
-        compare_reports.assert_called_once_with()
-        setup_report.assert_called_once_with()
-        save_report.assert_called_once_with(
-            comparison=comparison,
-            output_path=Path("comparison.xlsx"),
-        )
-
-    def test_integration_function_skips_when_reports_are_insufficient(self):
-        with (
-            patch(
-                "reporting.report_comparison.compare_quality_reports",
-                side_effect=InsufficientReportsError(
-                    "At least two report paths are required."
-                ),
+def test_integration_function_skips_when_reports_are_insufficient(caplog):
+    with (
+        patch(
+            "reporting.report_comparison.compare_quality_reports",
+            side_effect=InsufficientReportsError(
+                "At least two report paths are required."
             ),
-            patch(
-                "reporting.report_comparison.setup_comparison_report"
-            ) as setup_report,
-            self.assertLogs(level="INFO"),
-        ):
-            result = create_quality_report_comparison()
+        ),
+        patch(
+            "reporting.report_comparison.setup_comparison_report"
+        ) as setup_report,
+        caplog.at_level("INFO"),
+    ):
+        result = create_quality_report_comparison()
 
-        self.assertIsNone(result)
-        setup_report.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main()
+    assert result is None
+    setup_report.assert_not_called()

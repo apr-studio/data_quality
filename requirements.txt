@@ -8,3 +8,4 @@ python-dotenv==1.2.1
 python-dateutil==4.0.0
 rich==15.0.0
 tzdata==2026.6
+pytest==9.0.2

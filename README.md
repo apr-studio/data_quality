@@ -213,21 +213,21 @@ print(f"PNG 圖表：{chart_path}")
 
 ## 測試
 
-測試使用 Python 內建的 `unittest`，不需要連接 PostgreSQL：
+測試使用 `pytest`，不需要連接 PostgreSQL：
 
 ```bash
-python -m unittest discover -s tests -v
+python -m pytest
 ```
 
 執行單一測試模組：
 
 ```bash
-python -m unittest discover -s tests -p "test_transform.py" -v
-python -m unittest discover -s tests -p "test_extract.py" -v
-python -m unittest discover -s tests -p "test_etl_logging.py" -v
-python -m unittest discover -s tests -p "test_db.py" -v
-python -m unittest discover -s tests -p "test_report_comparison.py" -v
-python -m unittest discover -s tests -p "test_compare_reports.py" -v
+python -m pytest tests/test_transform.py -v
+python -m pytest tests/test_extract.py -v
+python -m pytest tests/test_etl_logging.py -v
+python -m pytest tests/test_db.py -v
+python -m pytest tests/test_report_comparison.py -v
+python -m pytest tests/test_compare_reports.py -v
 ```
 
 資料庫載入需要透過 `python main.py` 執行完整流程。
@@ -258,5 +258,5 @@ python -m unittest discover -s tests -p "test_compare_reports.py" -v
 │   ├── console_handler.py
 │   └── file_handler.py
 ├── .env.example       # 環境設定範本
-└── tests/             # unittest 測試
+└── tests/             # pytest 測試
 ```
