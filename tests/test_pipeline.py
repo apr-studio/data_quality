@@ -14,6 +14,11 @@ from pipeline import run_pipeline
 
 
 class PipelineTests(unittest.TestCase):
+    def setUp(self):
+        preflight_patcher = patch("pipeline.check_database_preflight")
+        self.check_database_preflight = preflight_patcher.start()
+        self.addCleanup(preflight_patcher.stop)
+
     def test_report_contains_overall_and_stage_processing_times(self):
         source = pd.DataFrame({"order_item_id": [1]})
         valid = source.copy()
@@ -36,6 +41,7 @@ class PipelineTests(unittest.TestCase):
                     return_value=(
                         Path("/tmp/report.json"),
                         Path("/tmp/report.xlsx"),
+                        Path("/tmp/report.png"),
                     ),
                 )
             )
@@ -48,6 +54,7 @@ class PipelineTests(unittest.TestCase):
             result = run_pipeline(conn=conn, run_id="run-1")
 
         processing_time = create_report.call_args.kwargs["processing_time"]
+        self.check_database_preflight.assert_called_once_with(conn)
         load_issues.assert_called_once_with(conn, issues, "run-1")
         self.assertEqual(result, expected_report)
         self.assertEqual(
@@ -57,6 +64,10 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(
             create_report.call_args.kwargs["excel_output_path"],
             Path("/tmp/report.xlsx"),
+        )
+        self.assertEqual(
+            create_report.call_args.kwargs["chart_output_path"],
+            Path("/tmp/report.png"),
         )
         started_at = datetime.fromisoformat(processing_time["started_at"])
         finished_at = datetime.fromisoformat(processing_time["finished_at"])
@@ -71,6 +82,21 @@ class PipelineTests(unittest.TestCase):
             all(duration >= 0 for duration in processing_time["stages"].values())
         )
 
+    def test_preflight_failure_stops_pipeline_before_extract(self):
+        from etl.preflight import DatabasePreflightError
+
+        conn = cast(Connection[TupleRow], Mock(spec=Connection))
+        conn.transaction.return_value = MagicMock()
+        self.check_database_preflight.side_effect = DatabasePreflightError(
+            "資料庫名稱不符"
+        )
+
+        with patch("pipeline.extract_orders") as extract_orders:
+            with self.assertRaisesRegex(DatabasePreflightError, "資料庫名稱不符"):
+                run_pipeline(conn=conn, run_id="run-1")
+
+        extract_orders.assert_not_called()
+
     def test_removes_partial_reports_when_report_creation_fails(self):
         source = pd.DataFrame({"order_item_id": [1]})
         valid = source.copy()
@@ -82,6 +108,7 @@ class PipelineTests(unittest.TestCase):
         with TemporaryDirectory() as temp_dir:
             json_path = Path(temp_dir) / "report.json"
             excel_path = Path(temp_dir) / "report.xlsx"
+            chart_path = Path(temp_dir) / "report.png"
 
             def fail_report_creation(**kwargs):
                 kwargs["output_path"].write_text("partial", encoding="utf-8")
@@ -101,7 +128,7 @@ class PipelineTests(unittest.TestCase):
                 stack.enter_context(
                     patch(
                         "pipeline.setup_report_paths",
-                        return_value=(json_path, excel_path),
+                        return_value=(json_path, excel_path, chart_path),
                     )
                 )
                 stack.enter_context(
@@ -116,6 +143,7 @@ class PipelineTests(unittest.TestCase):
 
             self.assertFalse(json_path.exists())
             self.assertFalse(excel_path.exists())
+            self.assertFalse(chart_path.exists())
             transaction.__exit__.assert_called_once()
             self.assertIs(transaction.__exit__.call_args.args[0], OSError)
 
@@ -131,6 +159,7 @@ class PipelineTests(unittest.TestCase):
         with TemporaryDirectory() as temp_dir:
             json_path = Path(temp_dir) / "report.json"
             excel_path = Path(temp_dir) / "report.xlsx"
+            chart_path = Path(temp_dir) / "report.png"
 
             def create_reports(**kwargs):
                 kwargs["output_path"].write_text("json", encoding="utf-8")
@@ -151,7 +180,7 @@ class PipelineTests(unittest.TestCase):
                 stack.enter_context(
                     patch(
                         "pipeline.setup_report_paths",
-                        return_value=(json_path, excel_path),
+                        return_value=(json_path, excel_path, chart_path),
                     )
                 )
                 stack.enter_context(
@@ -163,6 +192,7 @@ class PipelineTests(unittest.TestCase):
 
             self.assertFalse(json_path.exists())
             self.assertFalse(excel_path.exists())
+            self.assertFalse(chart_path.exists())
 
 
 if __name__ == "__main__":

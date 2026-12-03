@@ -6,10 +6,25 @@
 
 | 檔案 | 用途 |
 |---|---|
+| `003_ETL前置資料庫與資料檢查.sql` | 手動檢視資料庫連線上下文、必要資料表及其精確筆數。 |
 | `orders.sql` | 建立 `public.orders` 訂單明細表。 |
 | `insert_orders.csv` | `public.orders` 的 10 筆範例訂單明細；檔案沒有標題列。 |
 | `data_quality_issue_log.sql` | 建立 `public.data_quality_issue_log` 異常紀錄表及防止同一明細重複記錄同類異常的唯一索引。 |
 | `insert_data_quality_issue_log.csv` | 3 筆範例異常紀錄；檔案沒有標題列。 |
+
+## ETL 執行前檢查
+
+執行 `python main.py` 時，程式會自動檢查資料庫名稱與登入使用者是否符合設定，以及必要資料表、欄位、權限和異常紀錄唯一索引。PostgreSQL 版本與目前 schema 會記錄在日誌；來源資料的精確筆數則由 ETL 擷取後記錄，不會為了計數額外掃描一次來源表。
+
+若要手動檢視連線資訊及資料表筆數，可在連線到 ETL 所用資料庫後，於 `psql` 執行：
+
+```psql
+\i sql_scripts/003_ETL前置資料庫與資料檢查.sql
+```
+
+若使用 SQL 編輯器，請開啟並執行 `003_ETL前置資料庫與資料檢查.sql` 的內容。
+
+筆數查詢會精確掃描資料表，資料量較大時可能需要較長時間。程式自動前置檢查失敗時會停止 ETL，並在日誌中說明未符合的條件。
 
 ## 資料表與欄位
 

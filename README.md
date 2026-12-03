@@ -4,13 +4,14 @@
 
 ## Pipeline 流程
 
-1. **Extract**：使用 PostgreSQL server-side cursor，每批讀取 10,000 筆 `public.orders` 訂單資料，避免一次將查詢結果全部緩存在資料庫驅動程式中。後續流程仍會建立完整的 DataFrame，因此總記憶體用量仍會隨資料筆數增加。
-2. **Transform**：
+1. **Preflight**：在 Extract 前自動確認連線到設定的資料庫與使用者，並檢查必要資料表、欄位、讀寫權限及異常紀錄唯一索引。PostgreSQL 版本與目前 schema 會記錄在日誌中。
+2. **Extract**：使用 PostgreSQL server-side cursor，每批讀取 10,000 筆 `public.orders` 訂單資料，避免一次將查詢結果全部緩存在資料庫驅動程式中。後續流程仍會建立完整的 DataFrame，因此總記憶體用量仍會隨資料筆數增加；擷取筆數會記錄於日誌。
+3. **Transform**：
    - 已完成、單價不為空且不小於零、數量大於零的明細視為有效資料。
    - 計算有效資料的營收。
    - 以下資料會建立異常紀錄：商品單價缺失、單價小於零、數量缺失或無效、訂單已取消。
-3. **Load**：將異常寫入 `public.data_quality_issue_log`；唯一限制會避免重複新增。
-4. **Report**：產生每次執行獨立的 JSON 與 Excel 品質報表。
+4. **Load**：將異常寫入 `public.data_quality_issue_log`；唯一限制會避免重複新增。
+5. **Report**：產生每次執行獨立的 JSON、Excel 品質報表與 Matplotlib PNG 圖表。
 
 有效資料只會在轉換階段產生，不會寫回資料庫。
 
@@ -164,14 +165,15 @@ python main.py
 
 ### 報表輸出
 
-每次執行會建立：
+每次執行會建立 JSON、Excel 與 Matplotlib PNG 圖表：
 
 ```text
 reports/program/YYYY/MM/data_quality_YYYYMMDD_<run_id>.json
 reports/excel/YYYY/MM/data_quality_YYYYMMDD_<run_id>.xlsx
+reports/program/YYYY/MM/data_quality_YYYYMMDD_<run_id>.png
 ```
 
-JSON 報表保留供程式讀取；Excel 報表則分為「摘要」與「處理時間」工作表，並提供欄位篩選。兩種格式都包含原始資料筆數、有效資料筆數、異常資料筆數、異常項目數量、有效率、異常率、本次新增筆數，以及處理時間資訊。
+JSON 報表保留供程式讀取；Excel 報表分為「摘要」與「處理時間」工作表，並提供欄位篩選；PNG 圖表呈現有效／異常資料筆數、品質率與 ETL 各階段耗時。報表資料包含原始資料筆數、有效資料筆數、異常資料筆數、異常項目數量、有效率、異常率、本次新增筆數，以及處理時間資訊。
 
 可在 `.env.local` 以 `ROOT_REPORT_DIR` 設定報表根目錄（相對於專案根目錄），並以 `JSON_REPORT_DIR`、`EXCEL_REPORT_DIR` 與 `COMPARISON_REPORT_DIR` 設定各類報表在根目錄下的子目錄。系統會在各目錄下依年月建立子資料夾。
 
