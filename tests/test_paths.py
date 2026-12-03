@@ -7,6 +7,64 @@ from infrastructure.paths import create_dir_path, create_file_path
 
 
 class OutputPathTests(unittest.TestCase):
+    def test_create_dir_path_rejects_invalid_name_instead_of_using_default(self):
+        with TemporaryDirectory() as directory:
+            project_path = Path(directory) / "project"
+            project_path.mkdir()
+
+            with patch(
+                "infrastructure.paths.get_current_dir_path",
+                return_value=project_path,
+            ):
+                with self.assertRaisesRegex(ValueError, "資料夾名稱"):
+                    create_dir_path("../outside")
+
+            self.assertFalse((project_path / "default").exists())
+
+    def test_create_dir_path_rejects_names_with_surrounding_whitespace(self):
+        with TemporaryDirectory() as directory:
+            project_path = Path(directory) / "project"
+            project_path.mkdir()
+
+            with patch(
+                "infrastructure.paths.get_current_dir_path",
+                return_value=project_path,
+            ):
+                for dirname in (" reports", "reports ", "   "):
+                    with self.subTest(dirname=dirname):
+                        with self.assertRaisesRegex(ValueError, "資料夾名稱"):
+                            create_dir_path(dirname)
+
+            self.assertFalse((project_path / "reports").exists())
+
+    def test_create_file_path_rejects_names_with_surrounding_whitespace(self):
+        with TemporaryDirectory() as directory:
+            project_path = Path(directory) / "project"
+            project_path.mkdir()
+
+            with patch(
+                "infrastructure.paths.get_current_dir_path",
+                return_value=project_path,
+            ):
+                with self.assertRaisesRegex(ValueError, "檔案名稱"):
+                    create_file_path("reports", " report.json")
+
+            self.assertFalse((project_path / "reports").exists())
+
+    def test_create_file_path_rejects_invalid_name_before_creating_directory(self):
+        with TemporaryDirectory() as directory:
+            project_path = Path(directory) / "project"
+            project_path.mkdir()
+
+            with patch(
+                "infrastructure.paths.get_current_dir_path",
+                return_value=project_path,
+            ):
+                with self.assertRaisesRegex(ValueError, "檔案名稱"):
+                    create_file_path("reports", "../report.json")
+
+            self.assertFalse((project_path / "reports").exists())
+
     def test_create_dir_path_rejects_symlink_to_outside_project(self):
         with TemporaryDirectory() as directory:
             project_path = Path(directory) / "project"

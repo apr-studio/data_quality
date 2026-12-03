@@ -1,6 +1,5 @@
 # 專案輸出檔案與目錄的共用路徑工具。
 
-import logging
 import re
 from pathlib import Path
 
@@ -32,44 +31,35 @@ def _validate_project_path(path: Path, project_path: Path) -> None:
 
 
 def get_correct_name(
-    name: str | None,
-    defaultname: str,
+    name: str,
     pattern: str,
     err_message: str,
 ) -> str:
-    """驗證名稱格式；無效名稱會回傳預設名稱並記錄警告。"""
-    if name is None or (isinstance(name, str) and not name.strip()):
-        return defaultname
-
+    """驗證名稱格式；無效名稱會引發 ValueError。"""
     if not isinstance(name, str):
-        logging.warning(err_message)
-        return defaultname
+        raise ValueError(err_message)
 
-    name = name.strip()
-    if name in {".", ".."} or not re.fullmatch(pattern, name):
-        logging.warning(err_message)
-        return defaultname
+    if not name or name in {".", ".."} or not re.fullmatch(pattern, name):
+        raise ValueError(err_message)
 
     return name
 
 
 def get_dirname(dirname: str = DEFAULT_DIRNAME) -> str:
-    """取得經過驗證的資料夾名稱。"""
+    """取得經過驗證的資料夾名稱；不合法時引發 ValueError。"""
     return get_correct_name(
         name=dirname,
-        defaultname=DEFAULT_DIRNAME,
         pattern=DEFAULT_DIR_PATTERN,
-        err_message=f"資料夾名稱 '{dirname}' 不合法，將使用預設值 '{DEFAULT_DIRNAME}'。",
+        err_message=f"資料夾名稱 '{dirname}' 不合法。",
     )
 
 
 def get_filename(filename: str = DEFAULT_FILENAME) -> str:
-    """取得經過驗證的檔案名稱。"""
+    """取得經過驗證的檔案名稱；不合法時引發 ValueError。"""
     return get_correct_name(
         name=filename,
-        defaultname=DEFAULT_FILENAME,
         pattern=DEFAULT_FILE_PATTERN,
-        err_message=f"檔案名稱 '{filename}' 不合法，將使用預設值 '{DEFAULT_FILENAME}'。",
+        err_message=f"檔案名稱 '{filename}' 不合法。",
     )
 
 
@@ -90,7 +80,8 @@ def create_file_path(
     filename: str = DEFAULT_FILENAME,
 ) -> Path:
     """建立完整檔案路徑；必要時會自動建立父資料夾。"""
+    filename = get_filename(filename)
     dir_path = create_dir_path(dirname)
-    file_path = dir_path / get_filename(filename)
+    file_path = dir_path / filename
     _validate_project_path(file_path, get_current_dir_path())
     return file_path

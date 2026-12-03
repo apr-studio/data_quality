@@ -177,6 +177,8 @@ JSON 報表保留供程式讀取；Excel 報表分為「摘要」與「處理時
 
 可在 `.env.local` 以 `ROOT_REPORT_DIR` 設定報表根目錄（相對於專案根目錄），並以 `JSON_REPORT_DIR`、`EXCEL_REPORT_DIR` 與 `COMPARISON_REPORT_DIR` 設定各類報表在根目錄下的子目錄。系統會在各目錄下依年月建立子資料夾。
 
+路徑名稱只接受合法的相對目錄或檔名；不合法值會直接引發 `ValueError`，不會記錄警告後改用預設路徑。
+
 - `valid_rate` 與 `invalid_rate` 以百分比表示並四捨五入至小數點後兩位。
 - `invalid_records` 是有異常的不同 `order_item_id` 數量。
 - `issue_count` 是異常紀錄總數。
