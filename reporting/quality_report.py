@@ -7,6 +7,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional, TypedDict
 
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 import pandas as pd
@@ -53,8 +55,8 @@ def setup_report(run_id: str) -> Path:
     )
 
 
-def setup_report_paths(run_id: str) -> tuple[Path, Path]:
-    """建立 JSON 與 Excel 報表的年月目錄及對應檔案路徑。"""
+def setup_report_paths(run_id: str) -> tuple[Path, Path, Path]:
+    """建立 JSON、Excel 與 PNG 報表的年月目錄及對應檔案路徑。"""
     report_name = Path(REPORT_FILENAME)
     now = datetime.now().astimezone()
     filename = f"{report_name.stem}_{now:%Y%m%d}_{run_id}"
@@ -67,7 +69,8 @@ def setup_report_paths(run_id: str) -> tuple[Path, Path]:
         dirname=f"{ROOT_REPORT_DIR}/{EXCEL_REPORT_DIR}/{year_month}",
         filename=f"{filename}.xlsx",
     )
-    return json_path, excel_path
+    chart_path = json_path.with_suffix(".png")
+    return json_path, excel_path, chart_path
 
 
 def generate_quality_report(
@@ -207,6 +210,78 @@ def save_quality_report_excel(report: dict, output_path: Path) -> None:
         raise
 
 
+def save_quality_report_chart(report: dict, output_path: Path) -> None:
+    """將單次品質摘要與處理時間繪製為 PNG 圖表。"""
+    if not isinstance(report, dict):
+        raise ValueError("Report must be a dictionary.")
+    if not isinstance(output_path, Path):
+        raise ValueError("Output path must be a Path object.")
+
+    summary = report["summary"]
+    quality_rates = report["quality_rates"]
+    processing_time = report.get("processing_time", {})
+    stages = processing_time.get("stages", {})
+
+    figure = Figure(figsize=(12, 6), layout="constrained")
+    FigureCanvasAgg(figure)
+    count_axis, timing_axis = figure.subplots(1, 2)
+
+    count_labels = ("Valid records", "Invalid records", "Issue count")
+    count_values = (
+        summary["valid_records"],
+        summary["invalid_records"],
+        summary["issue_count"],
+    )
+    count_axis.barh(count_labels, count_values, color="#4472C4")
+    count_axis.invert_yaxis()
+    count_axis.set_xlabel("Count")
+    count_axis.set_title(
+        "Quality overview "
+        f"(valid {quality_rates['valid_rate']:.2f}%, "
+        f"invalid {quality_rates['invalid_rate']:.2f}%)"
+    )
+    count_axis.grid(axis="x", alpha=0.3)
+    for index, value in enumerate(count_values):
+        count_axis.text(value, index, f" {value}", va="center")
+
+    stage_labels = tuple(
+        label.replace("_seconds", "").replace("_", " ").title()
+        for label in stages
+    )
+    stage_values = tuple(stages.values())
+    if stage_values:
+        timing_axis.barh(stage_labels, stage_values, color="#70AD47")
+        timing_axis.invert_yaxis()
+        timing_axis.set_xlabel("Seconds")
+        timing_axis.grid(axis="x", alpha=0.3)
+        for index, value in enumerate(stage_values):
+            timing_axis.text(value, index, f" {value:.3f}s", va="center")
+    else:
+        timing_axis.text(
+            0.5,
+            0.5,
+            "No processing-time data",
+            ha="center",
+            va="center",
+        )
+        timing_axis.set_xticks([])
+        timing_axis.set_yticks([])
+    timing_axis.set_title("ETL stage durations")
+
+    figure.suptitle(
+        "Data Quality Report "
+        f"(total {summary['total_records']}, "
+        f"inserted {report['load_statistics']['inserted_count']})"
+    )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        figure.savefig(output_path, dpi=150)
+        logging.info("Data Quality Report 圖表已儲存：%s", output_path)
+    except OSError:
+        logging.exception("Data Quality Report 圖表儲存失敗。")
+        raise
+
+
 def create_quality_report(
     df: pd.DataFrame,
     valid_df: pd.DataFrame,
@@ -215,8 +290,9 @@ def create_quality_report(
     output_path: Path,
     processing_time: Optional[ProcessingTime] = None,
     excel_output_path: Optional[Path] = None,
+    chart_output_path: Optional[Path] = None,
 ) -> dict:
-    """產生品質統計，並同時儲存 JSON 與 Excel 報表。"""
+    """產生品質統計，並儲存 JSON、Excel 與 PNG 報表。"""
     report_started_at = datetime.now().astimezone()
     report_start = time.perf_counter()
     report = generate_quality_report(
@@ -233,6 +309,14 @@ def create_quality_report(
         "duration_seconds": round(time.perf_counter() - report_start, 3),
     }
     report["report_time"] = report_time
+    save_quality_report_chart(
+        report=report,
+        output_path=(
+            chart_output_path
+            if chart_output_path is not None
+            else output_path.with_suffix(".png")
+        ),
+    )
     save_quality_report(report=report, output_path=output_path)
     save_quality_report_excel(
         report=report,

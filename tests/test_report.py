@@ -30,7 +30,7 @@ class Report2Tests(unittest.TestCase):
                 Path("/tmp") / dirname / filename
             ),
         ) as create:
-            result, _ = setup_report_paths("run-123")
+            result, excel_result, chart_result = setup_report_paths("run-123")
 
         create.assert_called()
         year, month = result.parent.parent.name, result.parent.name
@@ -58,6 +58,8 @@ class Report2Tests(unittest.TestCase):
             excel_call.kwargs["filename"],
             Path(filename).with_suffix(".xlsx").name,
         )
+        self.assertEqual(excel_result.name, Path(filename).with_suffix(".xlsx").name)
+        self.assertEqual(chart_result, result.with_suffix(".png"))
         self.assertRegex(
             filename,
             rf"^{re.escape(Path(REPORT_FILENAME).stem)}_"
@@ -150,6 +152,7 @@ class Report2Tests(unittest.TestCase):
             expected_excel_path = (
                 Path(directory) / "excel" / "report.xlsx"
             )
+            expected_chart_path = Path(directory) / "images" / "report.png"
             result = create_quality_report(
                 source,
                 valid,
@@ -158,9 +161,16 @@ class Report2Tests(unittest.TestCase):
                 output_path=expected_path,
                 processing_time=processing_time,
                 excel_output_path=expected_excel_path,
+                chart_output_path=expected_chart_path,
             )
 
             self.assertTrue(expected_path.exists())
+            self.assertTrue(expected_chart_path.exists())
+            self.assertTrue(
+                expected_chart_path.read_bytes().startswith(
+                    b"\x89PNG\r\n\x1a\n"
+                )
+            )
             excel_path = expected_excel_path
             self.assertTrue(excel_path.exists())
             self.assertEqual(
