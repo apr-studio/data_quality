@@ -1,12 +1,30 @@
 # 從環境變數及本機設定檔載入專案設定。
 
 import os
+import sys
 from pathlib import Path
 
 from dotenv import dotenv_values
 
 
-PROJECT_DIR = Path(__file__).resolve().parents[1]
+def _configure_matplotlib_cache() -> None:
+    if not getattr(sys, "frozen", False) or sys.platform != "darwin":
+        return
+
+    # PyInstaller's temporary MPLCONFIGDIR forces a font-cache rebuild each run.
+    os.environ["MPLCONFIGDIR"] = str(Path.home() / ".matplotlib")
+
+
+_configure_matplotlib_cache()
+
+
+def get_project_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parents[1]
+
+
+PROJECT_DIR = get_project_dir()
 
 file_settings = {}
 file_settings.update(dotenv_values(PROJECT_DIR / ".env"))

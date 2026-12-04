@@ -163,6 +163,31 @@ python main.py
 
 一次執行會依序完成 Extract、Transform、Load 與 Report。每次執行新增的異常筆數會顯示於終端機；相同資料及異常類型已存在時，不會重複新增。
 
+### macOS 執行檔
+
+程式以 PyInstaller `--onedir` 打包後，請將 `.env.local` 放在執行檔旁邊。打包模式會以執行檔所在資料夾讀取設定，並在該處建立 `logs/` 與 `reports/`：
+
+首次啟動時 Matplotlib 會建立字型快取，可能較久；快取會保存在使用者家目錄的 `~/.matplotlib/`，之後啟動會重用。
+
+```bash
+source .venv/bin/activate
+python -m PyInstaller --clean --onedir --name data_quantity main.py
+cp .env.local dist/data_quantity/.env.local
+./dist/data_quantity/data_quantity
+```
+
+如需執行跨次報表比較，將比較工具及其 `compare_internal/` 資料夾放在主程式旁邊，讓它讀取相同的 `reports/`，並避免單檔每次啟動都解壓：
+
+```bash
+python -m PyInstaller --clean --onedir --contents-directory compare_internal --name compare_reports compare_reports.py
+cp dist/compare_reports/compare_reports dist/data_quantity/compare_reports
+mkdir -p dist/data_quantity/compare_internal
+cp -R dist/compare_reports/compare_internal/. dist/data_quantity/compare_internal/
+./dist/data_quantity/compare_reports
+```
+
+每次修改程式後都要重新打包；若重建後 `.env.local` 不在 `dist/data_quantity/`，請再複製一次。請勿分享或提交含資料庫密碼的 `.env.local`。
+
 ### 報表輸出
 
 每次執行會建立 JSON、Excel 與 Matplotlib PNG 圖表：

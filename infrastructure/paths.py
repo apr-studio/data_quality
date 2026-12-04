@@ -3,6 +3,8 @@
 import re
 from pathlib import Path
 
+from config.settings import get_project_dir
+
 
 DEFAULT_DIRNAME = "default"
 DEFAULT_FILENAME = "default.txt"
@@ -11,8 +13,8 @@ DEFAULT_FILE_PATTERN = r"[\w.-]+"
 
 
 def get_current_dir_path() -> Path:
-    """取得專案根目錄，而不受執行時工作目錄影響。"""
-    return Path(__file__).resolve().parents[1]
+    """取得專案或打包後執行檔所在的資料目錄。"""
+    return get_project_dir()
 
 
 def _validate_project_path(path: Path, project_path: Path) -> None:
@@ -40,7 +42,7 @@ def validate_report_output_path(
     if not isinstance(path, Path):
         raise ValueError("輸出路徑必須是 Path 物件。")
 
-    project_path = get_current_dir_path().resolve()
+    project_path = get_current_dir_path()
     reports_path = project_path / "reports"
     configured_root = project_path / get_dirname(report_root)
     _validate_project_path(configured_root, project_path)
