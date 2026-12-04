@@ -20,32 +20,6 @@ from reporting.quality_report import (
 )
 
 
-def test_setup_report_includes_date_and_run_id_in_filename():
-    with patch(
-        "reporting.quality_report.create_file_path",
-        side_effect=lambda dirname, filename: Path("/tmp") / dirname / filename,
-    ) as create:
-        result, _ = setup_report_paths("run-123")
-
-    create.assert_called()
-    year, month = result.parent.parent.name, result.parent.name
-    assert result.parent.parent.parent == Path("/tmp") / REPORT_DIR
-    assert create.call_count == 2
-    json_call, excel_call = create.call_args_list
-    assert json_call.kwargs["dirname"] == f"{REPORT_DIR}/{year}/{month}"
-    assert excel_call.kwargs["dirname"] == (
-        f"{ROOT_REPORT_DIR}/{EXCEL_REPORT_DIR}/{year}/{month}"
-    )
-    filename = json_call.kwargs["filename"]
-    assert re.search(
-        rf"^{re.escape(Path(REPORT_FILENAME).stem)}_\d{{8}}_run-123"
-        rf"{re.escape(Path(REPORT_FILENAME).suffix)}$",
-        filename,
-    )
-    assert excel_call.kwargs["filename"] == Path(filename).with_suffix(".xlsx").name
-    assert re.search(rf"^{re.escape(Path(REPORT_FILENAME).stem)}_{year}{month}\d{{2}}_.*$", filename)
-
-
 def test_report_counts_invalid_records_and_individual_issues():
     source = pd.DataFrame({"order_item_id": [1, 2, 3]})
     valid = pd.DataFrame({"order_item_id": [1]})
@@ -85,6 +59,56 @@ def test_rejects_invalid_inserted_counts(inserted_count):
             pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), inserted_count
         )
 
+def test_setup_report_includes_date_and_run_id_in_filename(tmp_path):
+    with patch(
+        "reporting.quality_report.create_dir_path",
+        side_effect=lambda dirname, exist_ok: tmp_path / dirname,
+    ) as create_dir:
+        result, excel_result, chart_result = setup_report_paths("run-123")
+
+    assert create_dir.call_count == 2
+    year = result.parent.parent.parent.name
+    month = result.parent.parent.name
+    run_id = result.parent.name
+    assert result.parent.parent.parent.parent == tmp_path / REPORT_DIR
+    assert run_id == "run-123"
+    assert all(
+        not call.kwargs["exist_ok"]
+        for call in create_dir.call_args_list
+    )
+    assert excel_result.parent == (
+        tmp_path
+        / ROOT_REPORT_DIR
+        / EXCEL_REPORT_DIR
+        / year
+        / month
+        / run_id
+    )
+    filename = result.name
+    assert re.search(
+        rf"^{re.escape(Path(REPORT_FILENAME).stem)}_\d{{8}}_run-123"
+        rf"{re.escape(Path(REPORT_FILENAME).suffix)}$",
+        filename,
+    )
+    assert excel_result.name == Path(filename).with_suffix(".xlsx").name
+    assert chart_result == result.with_suffix(".png")
+    assert create_dir.call_args_list[0].args[0] == (
+        f"{REPORT_DIR}/{year}/{month}/run-123"
+    )
+    assert re.search(
+        rf"^{re.escape(Path(REPORT_FILENAME).stem)}_{year}{month}\d{{2}}_.*$",
+        filename,
+    )
+
+
+def test_setup_report_paths_refuses_an_existing_run_directory(tmp_path):
+    with patch(
+        "infrastructure.paths.get_current_dir_path",
+        return_value=tmp_path,
+    ):
+        setup_report_paths("run-123")
+        with pytest.raises(FileExistsError):
+            setup_report_paths("run-123")
 
 def test_rejects_nonempty_issues_without_order_item_ids():
     with pytest.raises(ValueError, match="order_item_id"):
@@ -108,21 +132,28 @@ def test_saves_report_and_create_helper_returns_saved_report(tmp_path):
             "load_seconds": 0.2,
         },
     }
-    expected_path = tmp_path / "json" / "report.json"
-    expected_excel_path = tmp_path / "excel" / "report.xlsx"
+    expected_path = tmp_path / "reports" / "json" / "report.json"
+    expected_excel_path = tmp_path / "reports" / "excel" / "report.xlsx"
 
-    result = create_quality_report(
-        source,
-        source,
-        pd.DataFrame(),
-        inserted_count=0,
-        output_path=expected_path,
-        processing_time=processing_time,
-        excel_output_path=expected_excel_path,
-    )
+    with patch(
+        "infrastructure.paths.get_current_dir_path",
+        return_value=tmp_path,
+    ):
+        result = create_quality_report(
+            source,
+            source,
+            pd.DataFrame(),
+            inserted_count=0,
+            output_path=expected_path,
+            processing_time=processing_time,
+            excel_output_path=expected_excel_path,
+        )
 
     assert expected_path.exists()
     assert expected_excel_path.exists()
+    expected_chart_path = expected_path.with_suffix(".png")
+    assert expected_chart_path.exists()
+    assert expected_chart_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     assert json.loads(expected_path.read_text(encoding="utf-8")) == result
     workbook = load_workbook(expected_excel_path, read_only=False)
     assert workbook.sheetnames == ["摘要", "處理時間"]
@@ -145,8 +176,11 @@ def test_saves_report_and_create_helper_returns_saved_report(tmp_path):
 def test_each_run_id_writes_a_separate_report_file(tmp_path):
     source = pd.DataFrame({"order_item_id": [1]})
     with patch(
-        "reporting.quality_report.create_file_path",
-        side_effect=lambda dirname, filename: tmp_path / dirname / filename,
+        "reporting.quality_report.create_dir_path",
+        side_effect=lambda dirname, exist_ok: tmp_path / dirname,
+    ), patch(
+        "infrastructure.paths.get_current_dir_path",
+        return_value=tmp_path,
     ):
         first_path = setup_report("run-one")
         create_quality_report(
@@ -164,7 +198,7 @@ def test_each_run_id_writes_a_separate_report_file(tmp_path):
     assert second_path.exists()
     assert re.search(r"^data_quality_\d{8}_run-one\.json$", first_path.name)
     assert re.search(r"^data_quality_\d{8}_run-two\.json$", second_path.name)
-    assert second_path.read_text(encoding="utf-8") != first_contents
+    assert first_path.read_text(encoding="utf-8") == first_contents
 
 
 @pytest.mark.parametrize(

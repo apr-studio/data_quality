@@ -4,13 +4,14 @@
 
 ## Pipeline 流程
 
-1. **Extract**：使用 PostgreSQL server-side cursor，每批讀取 10,000 筆 `public.orders` 訂單資料，避免一次將查詢結果全部緩存在資料庫驅動程式中。後續流程仍會建立完整的 DataFrame，因此總記憶體用量仍會隨資料筆數增加。
-2. **Transform**：
+1. **Preflight**：在 Extract 前自動確認連線到設定的資料庫與使用者，並檢查必要資料表、欄位、讀寫權限及異常紀錄唯一索引。PostgreSQL 版本與目前 schema 會記錄在日誌中。
+2. **Extract**：使用 PostgreSQL server-side cursor，每批讀取 10,000 筆 `public.orders` 訂單資料，避免一次將查詢結果全部緩存在資料庫驅動程式中。後續流程仍會建立完整的 DataFrame，因此總記憶體用量仍會隨資料筆數增加；擷取筆數會記錄於日誌。
+3. **Transform**：
    - 已完成、單價不為空且不小於零、數量大於零的明細視為有效資料。
    - 計算有效資料的營收。
    - 以下資料會建立異常紀錄：商品單價缺失、單價小於零、數量缺失或無效、訂單已取消。
-3. **Load**：將異常寫入 `public.data_quality_issue_log`；唯一限制會避免重複新增。
-4. **Report**：產生每次執行獨立的 JSON 與 Excel 品質報表。
+4. **Load**：將異常寫入 `public.data_quality_issue_log`；唯一限制會避免重複新增。
+5. **Report**：產生每次執行獨立的 JSON、Excel 品質報表與 Matplotlib PNG 圖表。
 
 有效資料只會在轉換階段產生，不會寫回資料庫。
 
@@ -162,18 +163,41 @@ python main.py
 
 一次執行會依序完成 Extract、Transform、Load 與 Report。每次執行新增的異常筆數會顯示於終端機；相同資料及異常類型已存在時，不會重複新增。
 
-### 報表輸出
+### Windows 執行檔
 
-每次執行會建立：
+在 Windows 專案根目錄安裝 PyInstaller 並打包：
 
-```text
-reports/program/YYYY/MM/data_quality_YYYYMMDD_<run_id>.json
-reports/excel/YYYY/MM/data_quality_YYYYMMDD_<run_id>.xlsx
+```powershell
+py -m pip install pyinstaller
+py -m PyInstaller --clean --onedir --name data_quality main.py
 ```
 
-JSON 報表保留供程式讀取；Excel 報表則分為「摘要」與「處理時間」工作表，並提供欄位篩選。兩種格式都包含原始資料筆數、有效資料筆數、異常資料筆數、異常項目數量、有效率、異常率、本次新增筆數，以及處理時間資訊。
+將 `.env.local` 放在 `dist/data_quality/`（與 `data_quality.exe` 同一層），再於 PowerShell 執行：
 
-可在 `.env.local` 以 `ROOT_REPORT_DIR` 設定報表根目錄（相對於專案根目錄），並以 `JSON_REPORT_DIR`、`EXCEL_REPORT_DIR` 與 `COMPARISON_REPORT_DIR` 設定各類報表在根目錄下的子目錄。系統會在各目錄下依年月建立子資料夾。
+```powershell
+cd .\dist\data_quality
+.\data_quality.exe
+```
+
+打包執行時，設定檔、`logs/` 與 `reports/` 都以執行檔所在目錄為基準。請勿把含有資料庫密碼的 `.env.local` 打包或提交到版本控制；Windows 執行檔應在 Windows 環境建置。
+
+### 報表輸出
+
+每次執行會建立 JSON、Excel 與 Matplotlib PNG 圖表：
+
+```text
+reports/program/YYYY/MM/<run_id>/data_quality_YYYYMMDD_<run_id>.json
+reports/excel/YYYY/MM/<run_id>/data_quality_YYYYMMDD_<run_id>.xlsx
+reports/program/YYYY/MM/<run_id>/data_quality_YYYYMMDD_<run_id>.png
+```
+
+JSON 報表保留供程式讀取；Excel 報表分為「摘要」與「處理時間」工作表，並提供欄位篩選；PNG 圖表呈現有效／異常資料筆數、品質率與 ETL 各階段耗時。報表資料包含原始資料筆數、有效資料筆數、異常資料筆數、異常項目數量、有效率、異常率、本次新增筆數，以及處理時間資訊。
+
+同一次執行產生的報表會依格式分別放在 `JSON_REPORT_DIR` 與 `EXCEL_REPORT_DIR` 下相同年月及 run ID 的資料夾中。Pipeline 發生錯誤時，會移除本次執行在兩個目錄下的 run ID 資料夾及其內容；已存在的 run ID 資料夾不會被覆寫或清除。
+
+可在 `.env.local` 以 `ROOT_REPORT_DIR` 設定報表根目錄，但必須位於專案的 `reports/` 目錄內（例如 `reports` 或 `reports/archive`），避免輸出到程式碼目錄。`JSON_REPORT_DIR`、`EXCEL_REPORT_DIR` 可設定各格式品質報表子目錄，`COMPARISON_REPORT_DIR` 可設定比較報表子目錄。品質報表會在各自子目錄下依年月及 run ID 建立資料夾。儲存函式也會驗證完整輸出路徑，拒絕符號連結及覆寫既有報表檔案。
+
+路徑名稱只接受合法的相對目錄或檔名；不合法值會直接引發 `ValueError`，不會記錄警告後改用預設路徑。
 
 - `valid_rate` 與 `invalid_rate` 以百分比表示並四捨五入至小數點後兩位。
 - `invalid_records` 是有異常的不同 `order_item_id` 數量。
@@ -209,7 +233,7 @@ print(f"Excel 圖表：{excel_path}")
 print(f"PNG 圖表：{chart_path}")
 ```
 
-未指定路徑時，會遞迴讀取 `JSON_REPORT_DIR` 下各年月資料夾的 JSON 報表。比較結果與兩張趨勢圖（資料筆數、品質率）會輸出至 `COMPARISON_REPORT_DIR/YYYY/MM/`，分別為含圖表的 Excel 檔與 PNG 圖片。至少需要兩份含有效時間戳的報表；比較時優先使用含時區的 `processing_time.started_at`，若沒有則使用 `report_time.started_at`。兩者皆缺少的報表會記錄警告並略過。比較前請確認報表使用相同資料範圍與品質規則。`inserted_count` 是該次新寫入資料庫的異常數，不等同於 `issue_count`。
+未指定路徑時，會遞迴讀取 `JSON_REPORT_DIR` 下各年月資料夾的 JSON 報表。比較結果與兩張趨勢圖（資料筆數、品質率）會輸出至 `COMPARISON_REPORT_DIR/YYYY/MM/<run_id>/`，分別為含圖表的 Excel 檔與 PNG 圖片。至少需要兩份含有效時間戳的報表；比較時優先使用含時區的 `processing_time.started_at`，若沒有則使用 `report_time.started_at`。兩者皆缺少的報表會記錄警告並略過。比較前請確認報表使用相同資料範圍與品質規則。`inserted_count` 是該次新寫入資料庫的異常數，不等同於 `issue_count`。
 
 ## 測試
 

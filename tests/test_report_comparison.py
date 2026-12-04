@@ -130,25 +130,34 @@ def test_default_input_includes_flat_legacy_reports(tmp_path):
 
 def test_comparison_report_directory_is_under_report_root():
     with patch(
-        "reporting.report_comparison.create_file_path",
-        return_value=Path("comparison.xlsx"),
-    ) as create:
-        result = setup_comparison_report()
+        "reporting.report_comparison.create_dir_path",
+        side_effect=lambda dirname, exist_ok: Path("project") / dirname,
+    ) as create_dir:
+        result = setup_comparison_report("run-123")
 
-    assert result == Path("comparison.xlsx")
-    dirname = create.call_args.kwargs["dirname"]
-    assert Path(dirname).parts[:2] == (ROOT_REPORT_DIR, COMPARISON_REPORT_DIR)
-    assert len(Path(dirname).parts) == 4
+    dirname = create_dir.call_args.args[0]
+    parts = Path(dirname).parts
+    assert parts[:2] == (ROOT_REPORT_DIR, COMPARISON_REPORT_DIR)
+    assert len(parts) == 5
+    assert parts[-1] == "run-123"
+    assert result.parent == Path("project") / dirname
+    assert result.suffix == ".xlsx"
+    assert result.name.startswith("quality_comparison_")
+    assert not create_dir.call_args.kwargs["exist_ok"]
 
 
 def test_exports_comparison_workbook_and_png_charts(tmp_path):
     earlier = write_report(tmp_path, "first.json", "2026-11-25T10:00:00+08:00")
     later = write_report(tmp_path, "second.json", "2026-11-25T11:00:00+08:00")
     comparison = compare_quality_reports([earlier, later])
-    excel_path, image_path = save_quality_report_comparison(
-        comparison,
-        tmp_path / "comparison.xlsx",
-    )
+    with patch(
+        "infrastructure.paths.get_current_dir_path",
+        return_value=tmp_path,
+    ):
+        excel_path, image_path = save_quality_report_comparison(
+            comparison,
+            tmp_path / "reports" / "comparison.xlsx",
+        )
 
     workbook = load_workbook(excel_path)
     assert workbook.sheetnames == ["比較資料", "趨勢圖"]
@@ -174,11 +183,11 @@ def test_integration_function_exports_comparison_results():
             return_value=expected_paths,
         ) as save_report,
     ):
-        result = create_quality_report_comparison()
+        result = create_quality_report_comparison("run-123")
 
     assert result == expected_paths
     compare_reports.assert_called_once_with()
-    setup_report.assert_called_once_with()
+    setup_report.assert_called_once_with("run-123")
     save_report.assert_called_once_with(
         comparison=comparison,
         output_path=Path("comparison.xlsx"),

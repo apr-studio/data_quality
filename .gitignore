@@ -5,6 +5,10 @@
 # Python 虛擬環境
 .venv/
 
+# PyInstaller 輸出
+build/
+dist/
+
 # Python cache files   
 __pycache__/
 

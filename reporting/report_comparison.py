@@ -7,6 +7,7 @@ from datetime import datetime
 from numbers import Real
 from pathlib import Path
 from typing import Optional
+from uuid import uuid4
 
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
@@ -19,7 +20,14 @@ from config.settings import (
     JSON_REPORT_DIR,
     ROOT_REPORT_DIR,
 )
-from infrastructure.paths import create_file_path, get_current_dir_path, get_dirname
+from infrastructure.paths import (
+    create_dir_path,
+    get_correct_name,
+    get_current_dir_path,
+    get_dirname,
+    get_filename,
+    validate_report_output_path,
+)
 
 
 _METRIC_FIELDS = {
@@ -148,12 +156,23 @@ def compare_quality_reports(
     return comparison
 
 
-def setup_comparison_report() -> Path:
-    """建立本次交叉比對 Excel 報表的年月目錄及輸出路徑。"""
+def setup_comparison_report(run_id: Optional[str] = None) -> Path:
+    """建立本次交叉比對報表的年月及 run_id 專屬輸出路徑。"""
     now = datetime.now().astimezone()
     filename = f"quality_comparison_{now:%Y%m%d_%H%M%S}.xlsx"
-    dirname = f"{ROOT_REPORT_DIR}/{COMPARISON_REPORT_DIR}/{now:%Y/%m}"
-    return create_file_path(dirname=dirname, filename=filename)
+    if run_id is None:
+        run_id = uuid4().hex
+    run_id = get_correct_name(
+        name=run_id,
+        pattern=r"[\w-]+",
+        err_message="run_id 不合法。",
+    )
+    dirname = (
+        f"{ROOT_REPORT_DIR}/{COMPARISON_REPORT_DIR}/{now:%Y/%m}/{run_id}"
+    )
+    validate_report_output_path(Path(dirname), ROOT_REPORT_DIR)
+    run_directory = create_dir_path(dirname, exist_ok=False)
+    return run_directory / get_filename(filename)
 
 
 def _add_excel_comparison_charts(
@@ -281,7 +300,17 @@ def save_quality_report_comparison(
     # Path object 的 with_suffix() 方法會回傳一個新的 Path 物件，並將檔案副檔名改為指定的值。
     excel_path = output_path.with_suffix(".xlsx")
     image_path = excel_path.with_suffix(".png")
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+    excel_path = validate_report_output_path(
+        excel_path,
+        ROOT_REPORT_DIR,
+        must_not_exist=True,
+    )
+    image_path = validate_report_output_path(
+        image_path,
+        ROOT_REPORT_DIR,
+        must_not_exist=True,
+    )
+    excel_path.parent.mkdir(parents=True, exist_ok=True)
 
     # 將 comparison DataFrame 複製一份，避免修改原始資料。
     # 預設 deep=True ， 對於 python 物件欄位中的巢狀可變物件，不代表所有內部物件都會遞迴複製。
@@ -316,8 +345,12 @@ def save_quality_report_comparison(
     return excel_path, image_path
 
 
-def create_quality_report_comparison() -> Optional[tuple[Path, Path]]:
+def create_quality_report_comparison(
+    run_id: Optional[str] = None,
+) -> Optional[tuple[Path, Path]]:
     """讀取歷史報表並輸出交叉比對 Excel 與圖表。"""
+    if run_id is None:
+        run_id = uuid4().hex
     try:
         comparison = compare_quality_reports()
     except InsufficientReportsError as exc:
@@ -326,5 +359,5 @@ def create_quality_report_comparison() -> Optional[tuple[Path, Path]]:
 
     return save_quality_report_comparison(
         comparison=comparison,
-        output_path=setup_comparison_report(),
+        output_path=setup_comparison_report(run_id),
     )

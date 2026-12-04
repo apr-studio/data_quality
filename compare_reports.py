@@ -31,7 +31,7 @@ def main() -> None:
         )
 
     try:
-        create_quality_report_comparison()
+        create_quality_report_comparison(run_id)
     finally:
         logging.info("跨次報表比較流程結束。")
         logging.info(LOGGING_END, extra={"raw_message": True})

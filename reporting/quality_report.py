@@ -2,13 +2,17 @@
 
 import json
 import logging
+import shutil
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Optional, TypedDict
 
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
+from openpyxl.worksheet.worksheet import Worksheet
 import pandas as pd
 
 from config.settings import (
@@ -16,11 +20,17 @@ from config.settings import (
     JSON_REPORT_DIR,
     ROOT_REPORT_DIR,
 )
-from infrastructure.paths import create_file_path
+from infrastructure.paths import (
+    create_dir_path,
+    get_correct_name,
+    get_filename,
+    validate_report_output_path,
+)
 
 
-REPORT_DIR = f"{ROOT_REPORT_DIR}/{JSON_REPORT_DIR}"
 REPORT_FILENAME = "data_quality.json"
+REPORT_DIR = f"{ROOT_REPORT_DIR}/{JSON_REPORT_DIR}"
+_RUN_ID_PATTERN = r"[\w-]+"
 
 
 class ProcessingStages(TypedDict):
@@ -42,32 +52,81 @@ class ReportTime(TypedDict):
     duration_seconds: float
 
 
+def _validate_report_output(report: dict, output_path: Path) -> Path:
+    if not isinstance(report, dict):
+        raise ValueError("Report must be a dictionary.")
+    if not isinstance(output_path, Path):
+        raise ValueError("Output path must be a Path object.")
+    return validate_report_output_path(
+        output_path,
+        ROOT_REPORT_DIR,
+        must_not_exist=True,
+    )
+
+
+def _get_report_filename(run_id: str, now: datetime, suffix: str) -> str:
+    report_stem = Path(REPORT_FILENAME).stem
+    filename = f"{report_stem}_{now:%Y%m%d}_{run_id}{suffix}"
+    return get_filename(filename)
+
+
+def _create_run_report_directory(
+    run_id: str,
+    now: datetime,
+    report_dir: str = JSON_REPORT_DIR,
+) -> Path:
+    run_id = get_correct_name(
+        name=run_id,
+        pattern=_RUN_ID_PATTERN,
+        err_message="run_id 不合法。",
+    )
+    dirname = f"{ROOT_REPORT_DIR}/{report_dir}/{now:%Y/%m}/{run_id}"
+    validate_report_output_path(Path(dirname), ROOT_REPORT_DIR)
+    return create_dir_path(dirname, exist_ok=False)
+
+
 def setup_report(run_id: str) -> Path:
-    """建立 JSON 報表年月目錄下的輸出路徑。"""
+    """建立 JSON 報表的年月及 run_id 專屬輸出路徑。"""
     now = datetime.now().astimezone()
-    report_name = Path(REPORT_FILENAME)
-    filename = f"{report_name.stem}_{now:%Y%m%d}_{run_id}{report_name.suffix}"
-    return create_file_path(
-        dirname=f"{REPORT_DIR}/{now:%Y/%m}",
-        filename=filename,
+    run_directory = _create_run_report_directory(run_id, now)
+    return run_directory / _get_report_filename(
+        run_id,
+        now,
+        Path(REPORT_FILENAME).suffix,
     )
 
 
-def setup_report_paths(run_id: str) -> tuple[Path, Path]:
-    """建立 JSON 與 Excel 報表的年月目錄及對應檔案路徑。"""
-    report_name = Path(REPORT_FILENAME)
+def setup_report_paths(run_id: str) -> tuple[Path, Path, Path]:
+    """建立 JSON、Excel 與 PNG 報表的年月及 run_id 專屬路徑。"""
     now = datetime.now().astimezone()
-    filename = f"{report_name.stem}_{now:%Y%m%d}_{run_id}"
-    year_month = now.strftime("%Y/%m")
-    json_path = create_file_path(
-        dirname=f"{REPORT_DIR}/{year_month}",
-        filename=f"{filename}{report_name.suffix}",
+    run_directory = _create_run_report_directory(run_id, now)
+    excel_directory = run_directory
+    if EXCEL_REPORT_DIR != JSON_REPORT_DIR:
+        try:
+            excel_directory = _create_run_report_directory(
+                run_id,
+                now,
+                EXCEL_REPORT_DIR,
+            )
+        except (OSError, ValueError):
+            try:
+                shutil.rmtree(run_directory)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                logging.exception(
+                    "無法移除未完成建立的報表資料夾：%s",
+                    run_directory,
+                )
+            raise
+    json_path = run_directory / _get_report_filename(
+        run_id,
+        now,
+        Path(REPORT_FILENAME).suffix,
     )
-    excel_path = create_file_path(
-        dirname=f"{ROOT_REPORT_DIR}/{EXCEL_REPORT_DIR}/{year_month}",
-        filename=f"{filename}.xlsx",
-    )
-    return json_path, excel_path
+    excel_path = excel_directory / _get_report_filename(run_id, now, ".xlsx")
+    chart_path = json_path.with_suffix(".png")
+    return json_path, excel_path, chart_path
 
 
 def generate_quality_report(
@@ -133,11 +192,7 @@ def generate_quality_report(
 
 def save_quality_report(report: dict, output_path: Path) -> None:
     """驗證內容後將品質報表寫成 UTF-8 JSON 檔案。"""
-    if not isinstance(report, dict):
-        raise ValueError("Report must be a dictionary.")
-    if not isinstance(output_path, Path):
-        raise ValueError("Output path must be a Path object.")
-
+    output_path = _validate_report_output(report, output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with output_path.open("w", encoding="utf-8") as file:
@@ -148,13 +203,23 @@ def save_quality_report(report: dict, output_path: Path) -> None:
         raise
 
 
+def _append_excel_metrics(
+    sheet: Worksheet,
+    category: str,
+    values: dict,
+) -> None:
+    for metric, value in values.items():
+        if isinstance(value, dict):
+            _append_excel_metrics(sheet, category, value)
+        else:
+            sheet.append((category, metric.replace("_", " "), value))
+            if metric in {"valid_rate", "invalid_rate"}:
+                sheet.cell(sheet.max_row, 3).number_format = '0.00"%"'
+
+
 def save_quality_report_excel(report: dict, output_path: Path) -> None:
     """將品質報表寫成含摘要與處理時間工作表的 Excel 檔案。"""
-    if not isinstance(report, dict):
-        raise ValueError("Report must be a dictionary.")
-    if not isinstance(output_path, Path):
-        raise ValueError("Output path must be a Path object.")
-
+    output_path = _validate_report_output(report, output_path)
     workbook = Workbook()
     summary_sheet = workbook.active
     summary_sheet.title = "摘要"
@@ -175,15 +240,6 @@ def save_quality_report_excel(report: dict, output_path: Path) -> None:
         sheet.column_dimensions["B"].width = 28
         sheet.column_dimensions["C"].width = 24
 
-    def append_metrics(sheet, category: str, values: dict) -> None:
-        for metric, value in values.items():
-            if isinstance(value, dict):
-                append_metrics(sheet, category, value)
-            else:
-                sheet.append((category, metric.replace("_", " "), value))
-                if metric in {"valid_rate", "invalid_rate"}:
-                    sheet.cell(sheet.max_row, 3).number_format = '0.00"%"'
-
     for section, values in report.items():
         if not isinstance(values, dict):
             continue
@@ -192,7 +248,7 @@ def save_quality_report_excel(report: dict, output_path: Path) -> None:
             if section in {"processing_time", "report_time"}
             else summary_sheet
         )
-        append_metrics(sheet, section.replace("_", " "), values)
+        _append_excel_metrics(sheet, section.replace("_", " "), values)
 
     for sheet in (summary_sheet, timing_sheet):
         if sheet.max_row > 1:
@@ -207,6 +263,74 @@ def save_quality_report_excel(report: dict, output_path: Path) -> None:
         raise
 
 
+def save_quality_report_chart(report: dict, output_path: Path) -> None:
+    """將單次品質摘要與處理時間繪製為 PNG 圖表。"""
+    output_path = _validate_report_output(report, output_path)
+    summary = report["summary"]
+    quality_rates = report["quality_rates"]
+    processing_time = report.get("processing_time", {})
+    stages = processing_time.get("stages", {})
+
+    figure = Figure(figsize=(12, 6), layout="constrained")
+    FigureCanvasAgg(figure)
+    count_axis, timing_axis = figure.subplots(1, 2)
+
+    count_labels = ("Valid records", "Invalid records", "Issue count")
+    count_values = (
+        summary["valid_records"],
+        summary["invalid_records"],
+        summary["issue_count"],
+    )
+    count_axis.barh(count_labels, count_values, color="#4472C4")
+    count_axis.invert_yaxis()
+    count_axis.set_xlabel("Count")
+    count_axis.set_title(
+        "Quality overview "
+        f"(valid {quality_rates['valid_rate']:.2f}%, "
+        f"invalid {quality_rates['invalid_rate']:.2f}%)"
+    )
+    count_axis.grid(axis="x", alpha=0.3)
+    for index, value in enumerate(count_values):
+        count_axis.text(value, index, f" {value}", va="center")
+
+    stage_labels = tuple(
+        label.replace("_seconds", "").replace("_", " ").title()
+        for label in stages
+    )
+    stage_values = tuple(stages.values())
+    if stage_values:
+        timing_axis.barh(stage_labels, stage_values, color="#70AD47")
+        timing_axis.invert_yaxis()
+        timing_axis.set_xlabel("Seconds")
+        timing_axis.grid(axis="x", alpha=0.3)
+        for index, value in enumerate(stage_values):
+            timing_axis.text(value, index, f" {value:.3f}s", va="center")
+    else:
+        timing_axis.text(
+            0.5,
+            0.5,
+            "No processing-time data",
+            ha="center",
+            va="center",
+        )
+        timing_axis.set_xticks([])
+        timing_axis.set_yticks([])
+    timing_axis.set_title("ETL stage durations")
+
+    figure.suptitle(
+        "Data Quality Report "
+        f"(total {summary['total_records']}, "
+        f"inserted {report['load_statistics']['inserted_count']})"
+    )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        figure.savefig(output_path, dpi=150)
+        logging.info("Data Quality Report 圖表已儲存：%s", output_path)
+    except OSError:
+        logging.exception("Data Quality Report 圖表儲存失敗。")
+        raise
+
+
 def create_quality_report(
     df: pd.DataFrame,
     valid_df: pd.DataFrame,
@@ -215,8 +339,9 @@ def create_quality_report(
     output_path: Path,
     processing_time: Optional[ProcessingTime] = None,
     excel_output_path: Optional[Path] = None,
+    chart_output_path: Optional[Path] = None,
 ) -> dict:
-    """產生品質統計，並同時儲存 JSON 與 Excel 報表。"""
+    """產生品質統計，並儲存 JSON、Excel 與 PNG 報表。"""
     report_started_at = datetime.now().astimezone()
     report_start = time.perf_counter()
     report = generate_quality_report(
@@ -233,6 +358,14 @@ def create_quality_report(
         "duration_seconds": round(time.perf_counter() - report_start, 3),
     }
     report["report_time"] = report_time
+    save_quality_report_chart(
+        report=report,
+        output_path=(
+            chart_output_path
+            if chart_output_path is not None
+            else output_path.with_suffix(".png")
+        ),
+    )
     save_quality_report(report=report, output_path=output_path)
     save_quality_report_excel(
         report=report,
