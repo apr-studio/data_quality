@@ -163,7 +163,7 @@ class OutputPathTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     create_dir_path("reports/program/2026/11")
 
-    def test_report_output_path_must_be_inside_reports_root(self):
+    def test_report_output_path_supports_custom_project_root(self):
         with TemporaryDirectory() as directory:
             project_path = (Path(directory) / "project").resolve()
             project_path.mkdir()
@@ -173,23 +173,18 @@ class OutputPathTests(unittest.TestCase):
                 return_value=project_path,
             ):
                 validated = validate_report_output_path(
-                    Path("reports/program/report.json"),
-                    "reports",
+                    Path("custom_reports/program/report.json"),
+                    "custom_reports",
                 )
-                with self.assertRaisesRegex(ValueError, "ROOT_REPORT_DIR"):
-                    validate_report_output_path(
-                        Path("reporting/program/report.json"),
-                        "reporting",
-                    )
                 with self.assertRaisesRegex(ValueError, "輸出路徑"):
                     validate_report_output_path(
                         Path("reporting/report.json"),
-                        "reports",
+                        "custom_reports",
                     )
 
             self.assertEqual(
                 validated,
-                project_path / "reports/program/report.json",
+                project_path / "custom_reports/program/report.json",
             )
 
     def test_report_output_path_rejects_existing_file(self):
@@ -210,13 +205,13 @@ class OutputPathTests(unittest.TestCase):
                         must_not_exist=True,
                     )
 
-    def test_report_output_path_rejects_symlinked_reports_root(self):
+    def test_report_output_path_rejects_symlinked_custom_root(self):
         with TemporaryDirectory() as directory:
             project_path = (Path(directory) / "project").resolve()
             outside_path = Path(directory) / "outside"
             project_path.mkdir()
             outside_path.mkdir()
-            (project_path / "reports").symlink_to(
+            (project_path / "quality_output").symlink_to(
                 outside_path,
                 target_is_directory=True,
             )
@@ -227,8 +222,8 @@ class OutputPathTests(unittest.TestCase):
             ):
                 with self.assertRaises(ValueError):
                     validate_report_output_path(
-                        Path("reports/report.json"),
-                        "reports",
+                        Path("quality_output/report.json"),
+                        "quality_output",
                     )
 
 

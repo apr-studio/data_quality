@@ -38,20 +38,13 @@ def validate_report_output_path(
     *,
     must_not_exist: bool = False,
 ) -> Path:
-    """驗證報表路徑位於專案內專用的 reports 目錄。"""
+    """驗證報表路徑位於專案內設定的報表根目錄。"""
     if not isinstance(path, Path):
         raise ValueError("輸出路徑必須是 Path 物件。")
 
     project_path = get_current_dir_path()
-    reports_path = project_path / "reports"
     configured_root = project_path / get_dirname(report_root)
     _validate_project_path(configured_root, project_path)
-
-    try:
-        configured_root.resolve().relative_to(reports_path.resolve())
-    except ValueError as exc:
-        message = "ROOT_REPORT_DIR 必須位於專案的 reports 目錄內。"
-        raise ValueError(message) from exc
 
     output_path = path if path.is_absolute() else project_path / path
     _validate_project_path(output_path, project_path)

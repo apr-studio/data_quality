@@ -171,7 +171,7 @@ python main.py
 
 ```bash
 source .venv/bin/activate
-python -m PyInstaller --clean --onedir --name data_quantity main.py
+python -m PyInstaller --clean --onedir --contents-directory data_quantity_internal --name data_quantity main.py
 cp .env.local dist/data_quantity/.env.local
 ./dist/data_quantity/data_quantity
 ```
@@ -202,7 +202,7 @@ JSON 報表保留供程式讀取；Excel 報表分為「摘要」與「處理時
 
 同一次執行產生的報表會依格式分別放在 `JSON_REPORT_DIR` 與 `EXCEL_REPORT_DIR` 下相同年月及 run ID 的資料夾中。Pipeline 發生錯誤時，會移除本次執行在兩個目錄下的 run ID 資料夾及其內容；已存在的 run ID 資料夾不會被覆寫或清除。
 
-可在 `.env.local` 以 `ROOT_REPORT_DIR` 設定報表根目錄，但必須位於專案的 `reports/` 目錄內（例如 `reports` 或 `reports/archive`），避免輸出到程式碼目錄。`JSON_REPORT_DIR`、`EXCEL_REPORT_DIR` 可設定各格式品質報表子目錄，`COMPARISON_REPORT_DIR` 可設定比較報表子目錄。品質報表會在各自子目錄下依年月及 run ID 建立資料夾。儲存函式也會驗證完整輸出路徑，拒絕符號連結及覆寫既有報表檔案。
+可在 `.env.local` 以 `ROOT_REPORT_DIR` 設定報表根目錄；可使用專案目錄下任何合法的相對路徑，例如 `reports/archive` 或 `quality_output`，不限定在 `reports/` 內。為避免路徑逃逸，絕對路徑、`..` 與符號連結仍會被拒絕；儲存函式也會驗證完整輸出路徑並拒絕覆寫既有報表檔案。`JSON_REPORT_DIR`、`EXCEL_REPORT_DIR` 可設定各格式品質報表子目錄，`COMPARISON_REPORT_DIR` 可設定比較報表子目錄。品質報表會在各自子目錄下依年月及 run ID 建立資料夾。
 
 路徑名稱只接受合法的相對目錄或檔名；不合法值會直接引發 `ValueError`，不會記錄警告後改用預設路徑。
 
