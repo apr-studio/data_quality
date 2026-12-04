@@ -63,13 +63,17 @@ def get_filename(filename: str = DEFAULT_FILENAME) -> str:
     )
 
 
-def create_dir_path(dirname: str = DEFAULT_DIRNAME) -> Path:
+def create_dir_path(
+    dirname: str = DEFAULT_DIRNAME,
+    *,
+    exist_ok: bool = True,
+) -> Path:
     """建立專案根目錄下的指定資料夾並回傳路徑。"""
     project_path = get_current_dir_path()
     dir_path = project_path / get_dirname(dirname)
     _validate_project_path(dir_path, project_path)
 
-    dir_path.mkdir(parents=True, exist_ok=True)
+    dir_path.mkdir(parents=True, exist_ok=exist_ok)
     _validate_project_path(dir_path, project_path)
 
     return dir_path

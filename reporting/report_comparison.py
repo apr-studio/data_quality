@@ -7,6 +7,7 @@ from datetime import datetime
 from numbers import Real
 from pathlib import Path
 from typing import Optional
+from uuid import uuid4
 
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
@@ -19,7 +20,13 @@ from config.settings import (
     JSON_REPORT_DIR,
     ROOT_REPORT_DIR,
 )
-from infrastructure.paths import create_file_path, get_current_dir_path, get_dirname
+from infrastructure.paths import (
+    create_dir_path,
+    get_correct_name,
+    get_current_dir_path,
+    get_dirname,
+    get_filename,
+)
 
 
 _METRIC_FIELDS = {
@@ -148,12 +155,22 @@ def compare_quality_reports(
     return comparison
 
 
-def setup_comparison_report() -> Path:
-    """建立本次交叉比對 Excel 報表的年月目錄及輸出路徑。"""
+def setup_comparison_report(run_id: Optional[str] = None) -> Path:
+    """建立本次交叉比對報表的年月及 run_id 專屬輸出路徑。"""
     now = datetime.now().astimezone()
     filename = f"quality_comparison_{now:%Y%m%d_%H%M%S}.xlsx"
-    dirname = f"{ROOT_REPORT_DIR}/{COMPARISON_REPORT_DIR}/{now:%Y/%m}"
-    return create_file_path(dirname=dirname, filename=filename)
+    if run_id is None:
+        run_id = uuid4().hex
+    run_id = get_correct_name(
+        name=run_id,
+        pattern=r"[\w-]+",
+        err_message="run_id 不合法。",
+    )
+    dirname = (
+        f"{ROOT_REPORT_DIR}/{COMPARISON_REPORT_DIR}/{now:%Y/%m}/{run_id}"
+    )
+    run_directory = create_dir_path(dirname, exist_ok=False)
+    return run_directory / get_filename(filename)
 
 
 def _add_excel_comparison_charts(
@@ -316,8 +333,12 @@ def save_quality_report_comparison(
     return excel_path, image_path
 
 
-def create_quality_report_comparison() -> Optional[tuple[Path, Path]]:
+def create_quality_report_comparison(
+    run_id: Optional[str] = None,
+) -> Optional[tuple[Path, Path]]:
     """讀取歷史報表並輸出交叉比對 Excel 與圖表。"""
+    if run_id is None:
+        run_id = uuid4().hex
     try:
         comparison = compare_quality_reports()
     except InsufficientReportsError as exc:
@@ -326,5 +347,5 @@ def create_quality_report_comparison() -> Optional[tuple[Path, Path]]:
 
     return save_quality_report_comparison(
         comparison=comparison,
-        output_path=setup_comparison_report(),
+        output_path=setup_comparison_report(run_id),
     )

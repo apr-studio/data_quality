@@ -1,6 +1,7 @@
 # ETL Pipeline 的主要編排流程。
 
 import logging
+import shutil
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -75,14 +76,16 @@ def _run_etl_stages(
     )
 
 
-def _remove_partial_reports(report_paths: tuple[Path, ...]) -> None:
-    for report_path in report_paths:
+def _remove_partial_reports(report_directories: tuple[Path, ...]) -> None:
+    for report_directory in report_directories:
         try:
-            report_path.unlink(missing_ok=True)
+            shutil.rmtree(report_directory)
+        except FileNotFoundError:
+            pass
         except OSError:
             logging.exception(
-                "無法移除失敗執行產生的報表：%s",
-                report_path,
+                "無法移除失敗執行產生的報表資料夾：%s",
+                report_directory,
             )
 
 
@@ -90,7 +93,7 @@ def run_pipeline(conn: Connection[TupleRow], run_id: str) -> dict:
     """依序執行 ETL 並產生本次執行的品質報表。"""
     start_time = time.perf_counter()
     started_at = datetime.now().astimezone().isoformat(timespec="milliseconds")
-    report_paths: tuple[Path, ...] = ()
+    report_directories: tuple[Path, ...] = ()
     logging.info("Pipeline 開始執行。")
 
     try:
@@ -108,6 +111,11 @@ def run_pipeline(conn: Connection[TupleRow], run_id: str) -> dict:
                 excel_report_path,
                 chart_report_path,
             ) = setup_report_paths(run_id)
+            report_directories = tuple(
+                dict.fromkeys(
+                    (json_report_path.parent, excel_report_path.parent)
+                )
+            )
             output_paths = (
                 json_report_path,
                 excel_report_path,
@@ -117,7 +125,6 @@ def run_pipeline(conn: Connection[TupleRow], run_id: str) -> dict:
                 raise FileExistsError(
                     "Report output already exists; refusing to overwrite it."
                 )
-            report_paths = output_paths
             report = create_quality_report(
                 df=etl_results.df,
                 valid_df=etl_results.valid_df,
@@ -134,7 +141,8 @@ def run_pipeline(conn: Connection[TupleRow], run_id: str) -> dict:
 
     except Exception as exc:
         logging.exception("Pipeline 執行失敗：%s", exc)
-        _remove_partial_reports(report_paths)
+        if report_directories:
+            _remove_partial_reports(report_directories)
         raise
     finally:
         elapsed_time = time.perf_counter() - start_time

@@ -106,9 +106,22 @@ class PipelineTests(unittest.TestCase):
         conn.transaction.return_value = transaction
 
         with TemporaryDirectory() as temp_dir:
-            json_path = Path(temp_dir) / "report.json"
-            excel_path = Path(temp_dir) / "report.xlsx"
-            chart_path = Path(temp_dir) / "report.png"
+            json_directory = Path(temp_dir) / "program" / "run-1"
+            excel_directory = Path(temp_dir) / "excel" / "run-1"
+            json_directory.mkdir(parents=True)
+            excel_directory.mkdir(parents=True)
+            nested_file = json_directory / "extra" / "nested.txt"
+            nested_file.parent.mkdir()
+            nested_file.write_text("partial", encoding="utf-8")
+            (excel_directory / "partial.xlsx").write_text(
+                "partial",
+                encoding="utf-8",
+            )
+            sibling_file = Path(temp_dir) / "unrelated.txt"
+            sibling_file.write_text("keep", encoding="utf-8")
+            json_path = json_directory / "report.json"
+            excel_path = excel_directory / "report.xlsx"
+            chart_path = json_directory / "report.png"
 
             def fail_report_creation(**kwargs):
                 kwargs["output_path"].write_text("partial", encoding="utf-8")
@@ -141,9 +154,9 @@ class PipelineTests(unittest.TestCase):
                 with self.assertRaisesRegex(OSError, "report write failed"):
                     run_pipeline(conn=conn, run_id="run-1")
 
-            self.assertFalse(json_path.exists())
-            self.assertFalse(excel_path.exists())
-            self.assertFalse(chart_path.exists())
+            self.assertFalse(json_directory.exists())
+            self.assertFalse(excel_directory.exists())
+            self.assertEqual(sibling_file.read_text(encoding="utf-8"), "keep")
             transaction.__exit__.assert_called_once()
             self.assertIs(transaction.__exit__.call_args.args[0], OSError)
 
@@ -157,13 +170,24 @@ class PipelineTests(unittest.TestCase):
         conn.transaction.return_value = transaction
 
         with TemporaryDirectory() as temp_dir:
-            json_path = Path(temp_dir) / "report.json"
-            excel_path = Path(temp_dir) / "report.xlsx"
-            chart_path = Path(temp_dir) / "report.png"
+            json_directory = Path(temp_dir) / "program" / "run-1"
+            excel_directory = Path(temp_dir) / "excel" / "run-1"
+            json_path = json_directory / "report.json"
+            excel_path = excel_directory / "report.xlsx"
+            chart_path = json_directory / "report.png"
 
             def create_reports(**kwargs):
+                kwargs["output_path"].parent.mkdir(parents=True, exist_ok=True)
+                kwargs["excel_output_path"].parent.mkdir(
+                    parents=True,
+                    exist_ok=True,
+                )
                 kwargs["output_path"].write_text("json", encoding="utf-8")
                 kwargs["excel_output_path"].write_text("excel", encoding="utf-8")
+                (excel_directory / "extra.txt").write_text(
+                    "partial",
+                    encoding="utf-8",
+                )
                 return {"summary": {}}
 
             with ExitStack() as stack:
@@ -190,9 +214,8 @@ class PipelineTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "commit failed"):
                     run_pipeline(conn=conn, run_id="run-1")
 
-            self.assertFalse(json_path.exists())
-            self.assertFalse(excel_path.exists())
-            self.assertFalse(chart_path.exists())
+            self.assertFalse(json_directory.exists())
+            self.assertFalse(excel_directory.exists())
 
 
 if __name__ == "__main__":

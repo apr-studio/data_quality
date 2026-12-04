@@ -25,46 +25,62 @@ from reporting.quality_report import (
 class Report2Tests(unittest.TestCase):
     def test_setup_report_includes_date_and_run_id_in_filename(self):
         with patch(
-            "reporting.quality_report.create_file_path",
-            side_effect=lambda dirname, filename: (
-                Path("/tmp") / dirname / filename
-            ),
-        ) as create:
+            "reporting.quality_report.create_dir_path",
+            side_effect=lambda dirname, exist_ok: Path("/tmp") / dirname,
+        ) as create_dir:
             result, excel_result, chart_result = setup_report_paths("run-123")
 
-        create.assert_called()
-        year, month = result.parent.parent.name, result.parent.name
+        self.assertEqual(create_dir.call_count, 2)
+        year = result.parent.parent.parent.name
+        month = result.parent.parent.name
+        run_id = result.parent.name
         self.assertEqual(
-            result.parent.parent.parent,
+            result.parent.parent.parent.parent,
             Path("/tmp") / REPORT_DIR,
         )
-        self.assertEqual(create.call_count, 2)
-        json_call, excel_call = create.call_args_list
-        self.assertEqual(
-            json_call.kwargs["dirname"],
-            f"{REPORT_DIR}/{year}/{month}",
+        self.assertEqual(run_id, "run-123")
+        self.assertTrue(
+            all(
+                not call.kwargs["exist_ok"]
+                for call in create_dir.call_args_list
+            )
         )
         self.assertEqual(
-            excel_call.kwargs["dirname"],
-            f"{ROOT_REPORT_DIR}/{EXCEL_REPORT_DIR}/{year}/{month}",
+            excel_result.parent,
+            Path("/tmp")
+            / ROOT_REPORT_DIR
+            / EXCEL_REPORT_DIR
+            / year
+            / month
+            / run_id,
         )
-        filename = json_call.kwargs["filename"]
+        filename = result.name
         self.assertRegex(
             filename,
             rf"^{re.escape(Path(REPORT_FILENAME).stem)}_\d{{8}}_run-123"
             rf"{re.escape(Path(REPORT_FILENAME).suffix)}$",
         )
-        self.assertEqual(
-            excel_call.kwargs["filename"],
-            Path(filename).with_suffix(".xlsx").name,
-        )
         self.assertEqual(excel_result.name, Path(filename).with_suffix(".xlsx").name)
         self.assertEqual(chart_result, result.with_suffix(".png"))
+        self.assertEqual(
+            create_dir.call_args_list[0].args[0],
+            f"{REPORT_DIR}/{year}/{month}/run-123",
+        )
         self.assertRegex(
             filename,
             rf"^{re.escape(Path(REPORT_FILENAME).stem)}_"
             rf"{year}{month}\d{{2}}_.*$",
         )
+
+    def test_setup_report_paths_refuses_an_existing_run_directory(self):
+        with TemporaryDirectory() as directory:
+            with patch(
+                "infrastructure.paths.get_current_dir_path",
+                return_value=Path(directory),
+            ):
+                setup_report_paths("run-123")
+                with self.assertRaises(FileExistsError):
+                    setup_report_paths("run-123")
 
     def test_report_counts_invalid_records_and_individual_issues(self):
         source = pd.DataFrame({"order_item_id": [1, 2, 3]})
@@ -205,10 +221,8 @@ class Report2Tests(unittest.TestCase):
 
         with TemporaryDirectory() as directory:
             with patch(
-                "reporting.quality_report.create_file_path",
-                side_effect=lambda dirname, filename: (
-                    Path(directory) / dirname / filename
-                ),
+                "reporting.quality_report.create_dir_path",
+                side_effect=lambda dirname, exist_ok: Path(directory) / dirname,
             ):
                 first_path = setup_report("run-one")
                 create_quality_report(

@@ -175,18 +175,23 @@ class ReportComparisonTests(unittest.TestCase):
 
     def test_comparison_report_directory_is_under_report_root(self):
         with patch(
-            "reporting.report_comparison.create_file_path",
-            return_value=Path("comparison.xlsx"),
-        ) as create:
-            result = setup_comparison_report()
+            "reporting.report_comparison.create_dir_path",
+            side_effect=lambda dirname, exist_ok: Path("project") / dirname,
+        ) as create_dir:
+            result = setup_comparison_report("run-123")
 
-        self.assertEqual(result, Path("comparison.xlsx"))
-        dirname = create.call_args.kwargs["dirname"]
+        dirname = create_dir.call_args.args[0]
+        parts = Path(dirname).parts
         self.assertEqual(
-            Path(dirname).parts[:2],
+            parts[:2],
             (ROOT_REPORT_DIR, COMPARISON_REPORT_DIR),
         )
-        self.assertEqual(len(Path(dirname).parts), 4)
+        self.assertEqual(len(parts), 5)
+        self.assertEqual(parts[-1], "run-123")
+        self.assertEqual(result.parent, Path("project") / dirname)
+        self.assertEqual(result.suffix, ".xlsx")
+        self.assertTrue(result.name.startswith("quality_comparison_"))
+        self.assertFalse(create_dir.call_args.kwargs["exist_ok"])
 
     def test_exports_comparison_workbook_and_png_charts(self):
         with TemporaryDirectory() as directory:
@@ -233,11 +238,11 @@ class ReportComparisonTests(unittest.TestCase):
                 return_value=expected_paths,
             ) as save_report,
         ):
-            result = create_quality_report_comparison()
+            result = create_quality_report_comparison("run-123")
 
         self.assertEqual(result, expected_paths)
         compare_reports.assert_called_once_with()
-        setup_report.assert_called_once_with()
+        setup_report.assert_called_once_with("run-123")
         save_report.assert_called_once_with(
             comparison=comparison,
             output_path=Path("comparison.xlsx"),
@@ -256,7 +261,7 @@ class ReportComparisonTests(unittest.TestCase):
             ) as setup_report,
             self.assertLogs(level="INFO"),
         ):
-            result = create_quality_report_comparison()
+            result = create_quality_report_comparison("run-123")
 
         self.assertIsNone(result)
         setup_report.assert_not_called()

@@ -129,6 +129,18 @@ class OutputPathTests(unittest.TestCase):
             )
             self.assertTrue(result.is_dir())
 
+    def test_create_dir_path_can_reject_an_existing_directory(self):
+        with TemporaryDirectory() as directory:
+            project_path = Path(directory) / "project"
+            (project_path / "reports").mkdir(parents=True)
+
+            with patch(
+                "infrastructure.paths.get_current_dir_path",
+                return_value=project_path,
+            ):
+                with self.assertRaises(FileExistsError):
+                    create_dir_path("reports", exist_ok=False)
+
     def test_create_dir_path_rejects_symlink_in_nested_path(self):
         with TemporaryDirectory() as directory:
             project_path = Path(directory) / "project"

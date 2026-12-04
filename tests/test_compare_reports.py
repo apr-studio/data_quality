@@ -15,7 +15,9 @@ class CompareReportsTests(unittest.TestCase):
             main()
 
         setup_logging.assert_called_once()
-        create_comparison.assert_called_once_with()
+        create_comparison.assert_called_once_with(
+            setup_logging.call_args.args[0]
+        )
 
 
 if __name__ == "__main__":
