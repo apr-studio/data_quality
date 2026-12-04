@@ -206,10 +206,14 @@ class ReportComparisonTests(unittest.TestCase):
                 "2026-11-25T11:00:00+08:00",
             )
             comparison = compare_quality_reports([earlier, later])
-            excel_path, image_path = save_quality_report_comparison(
-                comparison,
-                Path(directory) / "comparison.xlsx",
-            )
+            with patch(
+                "infrastructure.paths.get_current_dir_path",
+                return_value=Path(directory),
+            ):
+                excel_path, image_path = save_quality_report_comparison(
+                    comparison,
+                    Path(directory) / "reports" / "comparison.xlsx",
+                )
 
             workbook = load_workbook(excel_path)
             self.assertEqual(

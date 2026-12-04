@@ -164,21 +164,28 @@ class Report2Tests(unittest.TestCase):
         }
 
         with TemporaryDirectory() as directory:
-            expected_path = Path(directory) / "json" / "report.json"
+            project_path = Path(directory)
+            expected_path = project_path / "reports" / "json" / "report.json"
             expected_excel_path = (
-                Path(directory) / "excel" / "report.xlsx"
+                project_path / "reports" / "excel" / "report.xlsx"
             )
-            expected_chart_path = Path(directory) / "images" / "report.png"
-            result = create_quality_report(
-                source,
-                valid,
-                issues,
-                inserted_count=0,
-                output_path=expected_path,
-                processing_time=processing_time,
-                excel_output_path=expected_excel_path,
-                chart_output_path=expected_chart_path,
+            expected_chart_path = (
+                project_path / "reports" / "images" / "report.png"
             )
+            with patch(
+                "infrastructure.paths.get_current_dir_path",
+                return_value=project_path,
+            ):
+                result = create_quality_report(
+                    source,
+                    valid,
+                    issues,
+                    inserted_count=0,
+                    output_path=expected_path,
+                    processing_time=processing_time,
+                    excel_output_path=expected_excel_path,
+                    chart_output_path=expected_chart_path,
+                )
 
             self.assertTrue(expected_path.exists())
             self.assertTrue(expected_chart_path.exists())
@@ -223,6 +230,9 @@ class Report2Tests(unittest.TestCase):
             with patch(
                 "reporting.quality_report.create_dir_path",
                 side_effect=lambda dirname, exist_ok: Path(directory) / dirname,
+            ), patch(
+                "infrastructure.paths.get_current_dir_path",
+                return_value=Path(directory),
             ):
                 first_path = setup_report("run-one")
                 create_quality_report(

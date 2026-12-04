@@ -26,6 +26,7 @@ from infrastructure.paths import (
     get_current_dir_path,
     get_dirname,
     get_filename,
+    validate_report_output_path,
 )
 
 
@@ -169,6 +170,7 @@ def setup_comparison_report(run_id: Optional[str] = None) -> Path:
     dirname = (
         f"{ROOT_REPORT_DIR}/{COMPARISON_REPORT_DIR}/{now:%Y/%m}/{run_id}"
     )
+    validate_report_output_path(Path(dirname), ROOT_REPORT_DIR)
     run_directory = create_dir_path(dirname, exist_ok=False)
     return run_directory / get_filename(filename)
 
@@ -298,7 +300,17 @@ def save_quality_report_comparison(
     # Path object 的 with_suffix() 方法會回傳一個新的 Path 物件，並將檔案副檔名改為指定的值。
     excel_path = output_path.with_suffix(".xlsx")
     image_path = excel_path.with_suffix(".png")
-    output_path.parent.mkdir(parents=True, exist_ok=True)
+    excel_path = validate_report_output_path(
+        excel_path,
+        ROOT_REPORT_DIR,
+        must_not_exist=True,
+    )
+    image_path = validate_report_output_path(
+        image_path,
+        ROOT_REPORT_DIR,
+        must_not_exist=True,
+    )
+    excel_path.parent.mkdir(parents=True, exist_ok=True)
 
     # 將 comparison DataFrame 複製一份，避免修改原始資料。
     # 預設 deep=True ， 對於 python 物件欄位中的巢狀可變物件，不代表所有內部物件都會遞迴複製。

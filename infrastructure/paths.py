@@ -30,6 +30,41 @@ def _validate_project_path(path: Path, project_path: Path) -> None:
             raise ValueError("輸出路徑不得為符號連結。")
 
 
+def validate_report_output_path(
+    path: Path,
+    report_root: str,
+    *,
+    must_not_exist: bool = False,
+) -> Path:
+    """驗證報表路徑位於專案內專用的 reports 目錄。"""
+    if not isinstance(path, Path):
+        raise ValueError("輸出路徑必須是 Path 物件。")
+
+    project_path = get_current_dir_path().resolve()
+    reports_path = project_path / "reports"
+    configured_root = project_path / get_dirname(report_root)
+    _validate_project_path(configured_root, project_path)
+
+    try:
+        configured_root.resolve().relative_to(reports_path.resolve())
+    except ValueError as exc:
+        message = "ROOT_REPORT_DIR 必須位於專案的 reports 目錄內。"
+        raise ValueError(message) from exc
+
+    output_path = path if path.is_absolute() else project_path / path
+    _validate_project_path(output_path, project_path)
+    try:
+        output_path.resolve().relative_to(configured_root.resolve())
+    except ValueError as exc:
+        message = "報表輸出路徑必須位於 ROOT_REPORT_DIR 內。"
+        raise ValueError(message) from exc
+
+    if must_not_exist and output_path.exists():
+        raise FileExistsError(f"報表輸出檔案已存在：{output_path}")
+
+    return output_path
+
+
 def get_correct_name(
     name: str,
     pattern: str,

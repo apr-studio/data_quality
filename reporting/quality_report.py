@@ -20,7 +20,12 @@ from config.settings import (
     JSON_REPORT_DIR,
     ROOT_REPORT_DIR,
 )
-from infrastructure.paths import create_dir_path, get_correct_name, get_filename
+from infrastructure.paths import (
+    create_dir_path,
+    get_correct_name,
+    get_filename,
+    validate_report_output_path,
+)
 
 
 REPORT_FILENAME = "data_quality.json"
@@ -47,11 +52,16 @@ class ReportTime(TypedDict):
     duration_seconds: float
 
 
-def _validate_report_output(report: dict, output_path: Path) -> None:
+def _validate_report_output(report: dict, output_path: Path) -> Path:
     if not isinstance(report, dict):
         raise ValueError("Report must be a dictionary.")
     if not isinstance(output_path, Path):
         raise ValueError("Output path must be a Path object.")
+    return validate_report_output_path(
+        output_path,
+        ROOT_REPORT_DIR,
+        must_not_exist=True,
+    )
 
 
 def _get_report_filename(run_id: str, now: datetime, suffix: str) -> str:
@@ -71,6 +81,7 @@ def _create_run_report_directory(
         err_message="run_id 不合法。",
     )
     dirname = f"{ROOT_REPORT_DIR}/{report_dir}/{now:%Y/%m}/{run_id}"
+    validate_report_output_path(Path(dirname), ROOT_REPORT_DIR)
     return create_dir_path(dirname, exist_ok=False)
 
 
@@ -181,7 +192,7 @@ def generate_quality_report(
 
 def save_quality_report(report: dict, output_path: Path) -> None:
     """驗證內容後將品質報表寫成 UTF-8 JSON 檔案。"""
-    _validate_report_output(report, output_path)
+    output_path = _validate_report_output(report, output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with output_path.open("w", encoding="utf-8") as file:
@@ -208,7 +219,7 @@ def _append_excel_metrics(
 
 def save_quality_report_excel(report: dict, output_path: Path) -> None:
     """將品質報表寫成含摘要與處理時間工作表的 Excel 檔案。"""
-    _validate_report_output(report, output_path)
+    output_path = _validate_report_output(report, output_path)
     workbook = Workbook()
     summary_sheet = workbook.active
     summary_sheet.title = "摘要"
@@ -254,7 +265,7 @@ def save_quality_report_excel(report: dict, output_path: Path) -> None:
 
 def save_quality_report_chart(report: dict, output_path: Path) -> None:
     """將單次品質摘要與處理時間繪製為 PNG 圖表。"""
-    _validate_report_output(report, output_path)
+    output_path = _validate_report_output(report, output_path)
     summary = report["summary"]
     quality_rates = report["quality_rates"]
     processing_time = report.get("processing_time", {})

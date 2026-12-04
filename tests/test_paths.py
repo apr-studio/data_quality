@@ -3,7 +3,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from infrastructure.paths import create_dir_path, create_file_path
+from infrastructure.paths import (
+    create_dir_path,
+    create_file_path,
+    validate_report_output_path,
+)
 
 
 class OutputPathTests(unittest.TestCase):
@@ -158,6 +162,74 @@ class OutputPathTests(unittest.TestCase):
             ):
                 with self.assertRaises(ValueError):
                     create_dir_path("reports/program/2026/11")
+
+    def test_report_output_path_must_be_inside_reports_root(self):
+        with TemporaryDirectory() as directory:
+            project_path = (Path(directory) / "project").resolve()
+            project_path.mkdir()
+
+            with patch(
+                "infrastructure.paths.get_current_dir_path",
+                return_value=project_path,
+            ):
+                validated = validate_report_output_path(
+                    Path("reports/program/report.json"),
+                    "reports",
+                )
+                with self.assertRaisesRegex(ValueError, "ROOT_REPORT_DIR"):
+                    validate_report_output_path(
+                        Path("reporting/program/report.json"),
+                        "reporting",
+                    )
+                with self.assertRaisesRegex(ValueError, "輸出路徑"):
+                    validate_report_output_path(
+                        Path("reporting/report.json"),
+                        "reports",
+                    )
+
+            self.assertEqual(
+                validated,
+                project_path / "reports/program/report.json",
+            )
+
+    def test_report_output_path_rejects_existing_file(self):
+        with TemporaryDirectory() as directory:
+            project_path = (Path(directory) / "project").resolve()
+            report_path = project_path / "reports" / "report.json"
+            report_path.parent.mkdir(parents=True)
+            report_path.touch()
+
+            with patch(
+                "infrastructure.paths.get_current_dir_path",
+                return_value=project_path,
+            ):
+                with self.assertRaises(FileExistsError):
+                    validate_report_output_path(
+                        report_path,
+                        "reports",
+                        must_not_exist=True,
+                    )
+
+    def test_report_output_path_rejects_symlinked_reports_root(self):
+        with TemporaryDirectory() as directory:
+            project_path = (Path(directory) / "project").resolve()
+            outside_path = Path(directory) / "outside"
+            project_path.mkdir()
+            outside_path.mkdir()
+            (project_path / "reports").symlink_to(
+                outside_path,
+                target_is_directory=True,
+            )
+
+            with patch(
+                "infrastructure.paths.get_current_dir_path",
+                return_value=project_path,
+            ):
+                with self.assertRaises(ValueError):
+                    validate_report_output_path(
+                        Path("reports/report.json"),
+                        "reports",
+                    )
 
 
 if __name__ == "__main__":
